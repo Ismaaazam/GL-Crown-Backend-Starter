@@ -1,0 +1,2152 @@
+{
+  "info": {
+    "name": "GL Crown – Auth",
+    "description": "Auth APIs of the GL Crown backend. Run 'Login' first: tokens and deviceId are saved into the collection variables automatically. Set your email/password in the collection's Variables tab.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3050/api/v1"
+    },
+    {
+      "key": "adminEmail",
+      "value": "ismaaazam090@gmail.com"
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "adminAccessToken",
+      "value": ""
+    },
+    {
+      "key": "adminRefreshToken",
+      "value": ""
+    },
+    {
+      "key": "adminDeviceId",
+      "value": ""
+    },
+    {
+      "key": "appEmail",
+      "value": ""
+    },
+    {
+      "key": "appPassword",
+      "value": ""
+    },
+    {
+      "key": "appAccessToken",
+      "value": ""
+    },
+    {
+      "key": "appRefreshToken",
+      "value": ""
+    },
+    {
+      "key": "appDeviceId",
+      "value": ""
+    },
+    {
+      "key": "resetToken",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "roleId",
+      "value": ""
+    },
+    {
+      "key": "productId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Utility",
+      "item": [
+        {
+          "name": "Health (server + DB)",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "http://localhost:3050/health",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "3050",
+              "path": [
+                "health"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Ping",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/static/ping",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "static",
+                "ping"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin auth  (/admin/auth)",
+      "item": [
+        {
+          "name": "Login (admin-login)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                  "if (r.success) {",
+                  "  pm.collectionVariables.set('adminAccessToken', r.data.accessToken);",
+                  "  pm.collectionVariables.set('adminRefreshToken', r.data.refreshToken);",
+                  "  if (r.data.deviceId) pm.collectionVariables.set('adminDeviceId', r.data.deviceId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{adminDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/admin-login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "admin-login"
+              ]
+            },
+            "description": "Saves accessToken, refreshToken and deviceId into the collection variables."
+          }
+        },
+        {
+          "name": "Check session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "deviceid",
+                "value": "{{adminDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/check-session",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "check-session"
+              ]
+            },
+            "description": "Who am I + permissions + menu. 440 = access token expired → run Refresh token."
+          }
+        },
+        {
+          "name": "Refresh token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                  "if (r.success) {",
+                  "  pm.collectionVariables.set('adminAccessToken', r.data.accessToken);",
+                  "  pm.collectionVariables.set('adminRefreshToken', r.data.refreshToken);",
+                  "  if (r.data.deviceId) pm.collectionVariables.set('adminDeviceId', r.data.deviceId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{adminDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{adminRefreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/refresh-token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "refresh-token"
+              ]
+            },
+            "description": "Returns a NEW access + refresh token (saved automatically). The old refresh token stops working; sending it again ends the session (reuse detection)."
+          }
+        },
+        {
+          "name": "Change password (signed in)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{adminDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"{{adminPassword}}\",\n  \"newPassword\": \"ChangeMe@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/change-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "change-password"
+              ]
+            },
+            "description": "Keeps this session, signs out every other device. Update the password variable afterwards."
+          }
+        },
+        {
+          "name": "Logout (this device)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                  "if (r.success) {",
+                  "  pm.collectionVariables.set('adminAccessToken', '');",
+                  "  pm.collectionVariables.set('adminRefreshToken', '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{adminDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"allDevices\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Ends the session matching userId + sessionId (from the token) + deviceId (header)."
+          }
+        },
+        {
+          "name": "Logout (all devices)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                  "if (r.success) {",
+                  "  pm.collectionVariables.set('adminAccessToken', '');",
+                  "  pm.collectionVariables.set('adminRefreshToken', '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{adminDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"allDevices\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Forgot password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Same answer whether or not the account exists. The email (with the link) is sent in the background; without SMTP it is printed in the backend terminal. Copy the token= value from the link into the resetToken variable."
+          }
+        },
+        {
+          "name": "Check reset link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/check-password-link?token={{resetToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "check-password-link"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{resetToken}}"
+                }
+              ]
+            },
+            "description": "Valid → password rules. Invalid → 400 with data.reason (invalid / used / replaced / expired / too_many_clicks). Each call counts as one open (max 10)."
+          }
+        },
+        {
+          "name": "Reset password (update-pwd)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"NewPass@123\",\n  \"confirmPassword\": \"NewPass@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/update-pwd",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "update-pwd"
+              ]
+            },
+            "description": "Sets the password, uses up the link, ends every session of the account."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin console (dashboard, users, roles, products, activity)",
+      "description": "Run 'Admin auth → Login' first. 403 = your role lacks the permission named in accessRules.js.",
+      "item": [
+        {
+          "name": "Dashboard",
+          "item": [
+            {
+              "name": "Summary",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/dashboard/summary",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "dashboard",
+                    "summary"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Users",
+          "item": [
+            {
+              "name": "List users",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users?page=1&search=",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "search",
+                      "value": ""
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Get user",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users/{{userId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users",
+                    "{{userId}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Create user",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                      "if (r.success && r.data && r.data.user && r.data.user.id) pm.collectionVariables.set('userId', r.data.user && r.data.user.id);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"User\",\n  \"email\": \"test.user@example.com\",\n  \"phone\": \"\",\n  \"password\": \"Temp@Pass123\",\n  \"roleId\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Update user (role / status)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"User\",\n  \"email\": \"test.user@example.com\",\n  \"phone\": \"\",\n  \"roleId\": 2,\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users/{{userId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users",
+                    "{{userId}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Delete user",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users/{{userId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "users",
+                    "{{userId}}"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Roles & permissions",
+          "item": [
+            {
+              "name": "List roles",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/roles",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "roles"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Create role",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                      "if (r.success && r.data && r.data.role && r.data.role.roleId) pm.collectionVariables.set('roleId', r.data.role && r.data.role.roleId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Product Manager\",\n  \"roleType\": \"admin\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/roles",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "roles"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Rename / deactivate role",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Product Manager\",\n  \"isActive\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/roles/{{roleId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "roles",
+                    "{{roleId}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Role permissions (matrix)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/roles/{{roleId}}/permissions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "roles",
+                    "{{roleId}}",
+                    "permissions"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Set role permissions",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"permIds\": [\n    1\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/roles/{{roleId}}/permissions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "roles",
+                    "{{roleId}}",
+                    "permissions"
+                  ]
+                },
+                "description": "Replaces the role's permissions with these permIds (see the matrix for ids). Prerequisites are added automatically."
+              }
+            },
+            {
+              "name": "Delete role",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/roles/{{roleId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "roles",
+                    "{{roleId}}"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Products",
+          "item": [
+            {
+              "name": "List products",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/products?page=1&search=&status=",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "products"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "search",
+                      "value": ""
+                    },
+                    {
+                      "key": "status",
+                      "value": ""
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Get product",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/products/{{productId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "products",
+                    "{{productId}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Create product",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                      "if (r.success && r.data && r.data.product && r.data.product.id) pm.collectionVariables.set('productId', r.data.product && r.data.product.id);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Gold Crown\",\n  \"sku\": \"GLC-001\",\n  \"description\": \"Sample\",\n  \"price\": 49.99,\n  \"stock\": 12,\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/products",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "products"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Update product",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Gold Crown\",\n  \"sku\": \"GLC-001\",\n  \"description\": \"Sample\",\n  \"price\": 54.99,\n  \"stock\": 3,\n  \"status\": \"active\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/admin/products/{{productId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "products",
+                    "{{productId}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Delete product",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/products/{{productId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "products",
+                    "{{productId}}"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Activity log",
+          "item": [
+            {
+              "name": "List activity",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const r = pm.response.json().result;",
+                      "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminAccessToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "deviceid",
+                    "value": "{{adminDeviceId}}",
+                    "description": "Backend-issued device id (saved at login)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/activity?page=1&entityType=",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "activity"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "entityType",
+                      "value": ""
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "App auth  (/app/app-auth)",
+      "item": [
+        {
+          "name": "Signup (creates an app user)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                  "if (r.success) {",
+                  "  pm.collectionVariables.set('appAccessToken', r.data.accessToken);",
+                  "  pm.collectionVariables.set('appRefreshToken', r.data.refreshToken);",
+                  "  if (r.data.deviceId) pm.collectionVariables.set('appDeviceId', r.data.deviceId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{appDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"User\",\n  \"email\": \"{{appEmail}}\",\n  \"phone\": \"03001234567\",\n  \"password\": \"{{appPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/signup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "signup"
+              ]
+            },
+            "description": "Creates a real app user in the database and signs it in. Set appEmail and appPassword first."
+          }
+        },
+        {
+          "name": "Login (app-login)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                  "if (r.success) {",
+                  "  pm.collectionVariables.set('appAccessToken', r.data.accessToken);",
+                  "  pm.collectionVariables.set('appRefreshToken', r.data.refreshToken);",
+                  "  if (r.data.deviceId) pm.collectionVariables.set('appDeviceId', r.data.deviceId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{appDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{appEmail}}\",\n  \"password\": \"{{appPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/app-login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "app-login"
+              ]
+            },
+            "description": "Saves accessToken, refreshToken and deviceId into the collection variables."
+          }
+        },
+        {
+          "name": "Check session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{appAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "deviceid",
+                "value": "{{appDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/check-session",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "check-session"
+              ]
+            },
+            "description": "Who am I + permissions + menu. 440 = access token expired → run Refresh token."
+          }
+        },
+        {
+          "name": "Refresh token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                  "if (r.success) {",
+                  "  pm.collectionVariables.set('appAccessToken', r.data.accessToken);",
+                  "  pm.collectionVariables.set('appRefreshToken', r.data.refreshToken);",
+                  "  if (r.data.deviceId) pm.collectionVariables.set('appDeviceId', r.data.deviceId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{appDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{appRefreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/refresh-token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "refresh-token"
+              ]
+            },
+            "description": "Returns a NEW access + refresh token (saved automatically). The old refresh token stops working; sending it again ends the session (reuse detection)."
+          }
+        },
+        {
+          "name": "Change password (signed in)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{appAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{appDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"{{appPassword}}\",\n  \"newPassword\": \"ChangeMe@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/change-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "change-password"
+              ]
+            },
+            "description": "Keeps this session, signs out every other device. Update the password variable afterwards."
+          }
+        },
+        {
+          "name": "Logout (this device)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                  "if (r.success) {",
+                  "  pm.collectionVariables.set('appAccessToken', '');",
+                  "  pm.collectionVariables.set('appRefreshToken', '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{appAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{appDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"allDevices\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "logout"
+              ]
+            },
+            "description": "Ends the session matching userId + sessionId (from the token) + deviceId (header)."
+          }
+        },
+        {
+          "name": "Logout (all devices)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));",
+                  "if (r.success) {",
+                  "  pm.collectionVariables.set('appAccessToken', '');",
+                  "  pm.collectionVariables.set('appRefreshToken', '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{appAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "deviceid",
+                "value": "{{appDeviceId}}",
+                "description": "Backend-issued device id (saved at login)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"allDevices\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "logout"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Forgot password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{appEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Same answer whether or not the account exists. The email (with the link) is sent in the background; without SMTP it is printed in the backend terminal. Copy the token= value from the link into the resetToken variable."
+          }
+        },
+        {
+          "name": "Check reset link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/check-password-link?token={{resetToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "check-password-link"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{resetToken}}"
+                }
+              ]
+            },
+            "description": "Valid → password rules. Invalid → 400 with data.reason (invalid / used / replaced / expired / too_many_clicks). Each call counts as one open (max 10)."
+          }
+        },
+        {
+          "name": "Reset password (update-pwd)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json().result;",
+                  "pm.test(`${pm.response.code} · ${r.msg}`, () => pm.expect(r).to.have.property('success'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"NewPass@123\",\n  \"confirmPassword\": \"NewPass@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/app/app-auth/update-pwd",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app",
+                "app-auth",
+                "update-pwd"
+              ]
+            },
+            "description": "Sets the password, uses up the link, ends every session of the account."
+          }
+        }
+      ]
+    }
+  ]
+}

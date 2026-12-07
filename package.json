@@ -1,0 +1,41 @@
+{
+  "name": "gl-crown-backend-starter",
+  "version": "1.0.0",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start-dev": "SET NODE_ENV=development&& nodemon server.js",
+    "start-staging": "SET NODE_ENV=staging&& nodemon server.js",
+    "start-prod": "SET NODE_ENV=production&& node server.js",
+    "start": "node server.js",
+    "create-admin": "node scripts/createSuperAdmin.js",
+    "seed-demo": "node scripts/seedDemoData.js",
+    "move-shoppers": "node scripts/moveShoppersToCustomers.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@fastify/cors": "^11.1.0",
+    "@fastify/rate-limit": "^11.3.0",
+    "bcryptjs": "^3.0.3",
+    "dotenv": "^17.2.1",
+    "fastify": "^5.4.0",
+    "jsonwebtoken": "^9.0.0",
+    "nodemailer": "^10.6.3",
+    "pg": "^8.23.1",
+    "pg-hstore": "^2.3.4",
+    "sequelize": "^6.37.7"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.10"
+  },
+  "nodemonConfig": {
+    "watch": [
+      "server.js",
+      "routes.js",
+      "dbInit.js",
+      "src",
+      ".env.development"
+    ],
+    "ext": "js,json,development"
+  }
+}

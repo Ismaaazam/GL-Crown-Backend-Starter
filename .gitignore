@@ -1,0 +1,10 @@
+node_modules/
+logs/
+*.log
+.env*
+!.env.example
+.DS_Store
+Thumbs.db
+
+# Admin console has its own repo (github.com/Ismaaazam/GL-crown)
+GL-crown/
