@@ -5,6 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
+import multipart from "@fastify/multipart";
 
 // Fix __dirname for ESM
 const __filename = fileURLToPath(import.meta.url);
@@ -22,6 +23,8 @@ const { assertAuthConfig } = await import("./src/utils/secuirty/Oauth.js");
 const { default: sequelize } = await import("./src/config/DBContext.js");
 const { startResetLinkCleanup } = await import("./src/modules/admin/auth/authHelpers.js");
 const { cleanupCustomerResetLinks } = await import("./src/modules/appRoutes/appAuth/customerAuthHelpers.js");
+const { startOrderConfirmJob } = await import("./src/modules/appRoutes/orders/orderLifecycle.js");
+const { startNotificationCleanup } = await import("./src/modules/notifications/notificationService.js");
 
 const DB_UNAVAILABLE_MESSAGE = "We can't reach our database right now. Please check your connection and try again in a moment.";
 const DB_CONNECTION_ERRORS = new Set([
@@ -74,6 +77,10 @@ const buildServer = async () => {
       message: `Too many requests. Please try again in ${context.after}.`,
     }),
   });
+
+  // File uploads (inventory batch Excel): one file per request, 5 MB at most.
+  // Only routes that call req.parts() / req.file() read multipart bodies.
+  await fastify.register(multipart, { limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 10, fieldSize: 2000 } });
 
   // Unknown route: same response shape as everything else
   fastify.setNotFoundHandler((req, reply) => reply.status(404).send(apiError(404, "The requested resource was not found")));
@@ -132,6 +139,8 @@ const start = async () => {
     await fastify.listen({ host: process.env.HOST || "0.0.0.0", port: PORT });
     console.log(`Server running at http://localhost:${PORT}`);
     startResetLinkCleanup([cleanupCustomerResetLinks]); // hourly: delete reset links (admin + customer) expired over a day ago
+    startOrderConfirmJob(); // every minute: orders not paid within the payment window expire, their locked units go back to stock
+    startNotificationCleanup(); // every 6 hours: idle push tokens off, dead tokens + old notifications deleted
   } catch (err) {
     console.error("Server crashed:", err);
     process.exit(1);

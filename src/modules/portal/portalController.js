@@ -5,9 +5,8 @@
 //   GET /portal/products/by-category?search=&perSection=  active products, one section per category
 //   GET /portal/products/:id                              one active product
 //
-// Images: the portal (Next.js) keeps the files in its own public/products/ folder.
-// We send only the file name from the database (image) and its alt text (imageAlt);
-// the portal builds the address itself:  src = "/products/" + image
+// Images: each product carries image (file name), imageAlt and imageUrl, the address
+// this backend serves the picture from (see src/utils/productImages.js).
 // ─────────────────────────────────────────────────────────────────────────────
 import { Op } from "sequelize";
 import { sendFailure, sendSuccess } from "../../utils/commonUtil.js";
@@ -40,7 +39,7 @@ export const listPortalProducts = async (req, reply) => {
   const categories = await Category.findAll({ where: { isActive: true }, order: [["name", "ASC"]] });
 
   return sendSuccess(reply, "Products loaded", {
-    items: await Promise.all(rows.map(toPortalProduct)),
+    items: await Promise.all(rows.map((p) => toPortalProduct(p))),
     pagination: pageInfo({ page, limit }, count),
     categories: [{ value: "", label: "All products" }, ...categories.map((c) => ({ value: String(c.id), label: c.name }))],
     emptyMessage: search || category ? "No products match your search." : "New pieces are on their way. Check back soon.",
@@ -77,7 +76,7 @@ export const listPortalProductsByCategory = async (req, reply) => {
         title: label,
         countLabel: `${count} ${count === 1 ? "product" : "products"}`,
         total: count,
-        items: await Promise.all(rows.map(toPortalProduct)),
+        items: await Promise.all(rows.map((p) => toPortalProduct(p))),
         viewAllLabel: id !== null && count > rows.length ? `View all ${count}` : null,
       };
     })

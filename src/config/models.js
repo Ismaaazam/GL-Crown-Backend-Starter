@@ -13,9 +13,15 @@ import ActivityLog from "../modules/admin/activity/activityModel.js";
 import CartItem from "../modules/appRoutes/cart/cartItemModel.js";
 import Order from "../modules/appRoutes/orders/orderModel.js";
 import OrderItem from "../modules/appRoutes/orders/orderItemModel.js";
+import Payment from "../modules/appRoutes/payments/paymentModel.js";
+import InventoryBatch from "../modules/admin/inventory/inventoryBatchModel.js";
+import InventoryBatchProduct from "../modules/admin/inventory/inventoryBatchProductModel.js";
+import InventoryItem from "../modules/admin/inventory/inventoryItemModel.js";
 import Customer from "../modules/appRoutes/customers/customerModel.js";
 import CustomerSession from "../modules/appRoutes/appAuth/customerSessionModel.js";
 import CustomerResetLink from "../modules/appRoutes/appAuth/customerResetLinkModel.js";
+import Notification from "../modules/notifications/notificationModel.js";
+import PushToken from "../modules/notifications/pushTokenModel.js";
 
 // Role 1 --- * User
 Role.hasMany(User, { foreignKey: "roleId", as: "users" });
@@ -56,6 +62,21 @@ Order.belongsTo(Customer, { foreignKey: "customerId", as: "customer" });
 Order.hasMany(OrderItem, { foreignKey: "orderId", as: "items" });
 OrderItem.belongsTo(Order, { foreignKey: "orderId", as: "order" });
 
+// Order 1 --- * Payment  (one row per payment attempt)
+Order.hasMany(Payment, { foreignKey: "orderId", as: "payments" });
+Payment.belongsTo(Order, { foreignKey: "orderId", as: "order" });
+
+// Inventory: InventoryBatch 1 --- * InventoryBatchProduct (consolidated) / InventoryItem (one per serial unit)
+InventoryBatch.hasMany(InventoryBatchProduct, { foreignKey: "batchId", as: "products" });
+InventoryBatchProduct.belongsTo(InventoryBatch, { foreignKey: "batchId", as: "batch" });
+InventoryBatchProduct.belongsTo(Product, { foreignKey: "productId", as: "product" });
+InventoryBatch.hasMany(InventoryItem, { foreignKey: "batchId", as: "items" });
+InventoryItem.belongsTo(InventoryBatch, { foreignKey: "batchId", as: "batch" });
+Product.hasMany(InventoryItem, { foreignKey: "productId", as: "units" });
+InventoryItem.belongsTo(Product, { foreignKey: "productId", as: "product" });
+InventoryItem.belongsTo(Order, { foreignKey: "orderId", as: "order" });
+OrderItem.hasMany(InventoryItem, { foreignKey: "orderItemId", as: "units" });
+
 // Every table the app owns. dbInit.js enables RLS on these: add new tables here.
 export const APP_TABLES = [
   "Roles",
@@ -73,6 +94,12 @@ export const APP_TABLES = [
   "CartItems",
   "Orders",
   "OrderItems",
+  "Payments",
+  "InventoryBatches",
+  "InventoryBatchProducts",
+  "InventoryItems",
+  "Notifications",
+  "PushTokens",
 ];
 
 export {
@@ -88,7 +115,13 @@ export {
   Customer,
   CustomerSession,
   CustomerResetLink,
+  Notification,
+  PushToken,
   CartItem,
   Order,
   OrderItem,
+  Payment,
+  InventoryBatch,
+  InventoryBatchProduct,
+  InventoryItem,
 };

@@ -9,6 +9,7 @@
 //   - a refresh token is matched to its session by sid in CustomerSessions only
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { ago, isPast, later, now } from "../../../utils/time.js";
 import crypto from "crypto";
 import { Op, QueryTypes } from "sequelize";
 import sequelize from "../../../config/DBContext.js";
@@ -76,7 +77,7 @@ const issueTokens = (customer, sessionId) => ({
 export const createCustomerSession = async (customer, meta) =>
   sequelize.transaction(async (transaction) => {
     await CustomerSession.update(
-      { isActive: false, sessionEnd: new Date(), endReason: SESSION_END_REASONS.RELOGIN_SAME_DEVICE },
+      { isActive: false, sessionEnd: now(), endReason: SESSION_END_REASONS.RELOGIN_SAME_DEVICE },
       { where: { customerId: customer.id, deviceId: meta.deviceId, isActive: true }, transaction }
     );
     const sessionId = crypto.randomUUID();
@@ -90,13 +91,13 @@ export const createCustomerSession = async (customer, meta) =>
         ipAddress: meta.ipAddress,
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
-        sessionStart: new Date(),
+        sessionStart: now(),
         expiresAt: expiryToDate(REFRESH_TOKEN_EXPIRY()),
         isActive: true,
       },
       { transaction }
     );
-    await customer.update({ lastLoginAt: new Date() }, { transaction });
+    await customer.update({ lastLoginAt: now() }, { transaction });
     return { ...tokens, sessionId, deviceId: meta.deviceId };
   });
 
@@ -110,21 +111,21 @@ export const rotateCustomerRefreshToken = async (refreshToken) => {
 
   return sequelize.transaction(async (transaction) => {
     const session = await CustomerSession.findOne({
-      where: { sessionId: sid, customerId: userId, isActive: true, expiresAt: { [Op.gt]: new Date() } },
+      where: { sessionId: sid, customerId: userId, isActive: true, expiresAt: { [Op.gt]: now() } },
       lock: transaction.LOCK.UPDATE,
       transaction,
     });
     if (!session) return ended;
 
     if (!safeEqualHash(hashToken(refreshToken), hashToken(session.refreshToken))) {
-      await session.update({ isActive: false, sessionEnd: new Date(), endReason: SESSION_END_REASONS.TOKEN_REUSE }, { transaction });
+      await session.update({ isActive: false, sessionEnd: now(), endReason: SESSION_END_REASONS.TOKEN_REUSE }, { transaction });
       return ended;
     }
 
     const customer = await Customer.findByPk(userId, { transaction });
     const allowed = canCustomerLogin(customer);
     if (!allowed.ok) {
-      await session.update({ isActive: false, sessionEnd: new Date(), endReason: SESSION_END_REASONS.ACCOUNT_INACTIVE }, { transaction });
+      await session.update({ isActive: false, sessionEnd: now(), endReason: SESSION_END_REASONS.ACCOUNT_INACTIVE }, { transaction });
       return { ok: false, status: AUTH_STATUS.FORBIDDEN, message: allowed.message };
     }
 
@@ -133,7 +134,7 @@ export const rotateCustomerRefreshToken = async (refreshToken) => {
       {
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
-        lastRefreshedAt: new Date(),
+        lastRefreshedAt: now(),
         expiresAt: expiryToDate(REFRESH_TOKEN_EXPIRY()),
       },
       { transaction }
@@ -161,7 +162,7 @@ export const getActiveCustomerSession = async (sessionId) => {
 export const endCustomerSession = async ({ customerId, sessionId, deviceId }, reason = SESSION_END_REASONS.LOGOUT) => {
   if (!customerId || !sessionId || !deviceId) return 0;
   const [count] = await CustomerSession.update(
-    { isActive: false, sessionEnd: new Date(), endReason: reason },
+    { isActive: false, sessionEnd: now(), endReason: reason },
     { where: { customerId, sessionId, deviceId, isActive: true } }
   );
   return count;
@@ -170,7 +171,7 @@ export const endCustomerSession = async ({ customerId, sessionId, deviceId }, re
 export const endAllCustomerSessions = async (customerId, reason, { exceptSessionId, transaction } = {}) => {
   const where = { customerId, isActive: true };
   if (exceptSessionId) where.sessionId = { [Op.ne]: exceptSessionId };
-  const [count] = await CustomerSession.update({ isActive: false, sessionEnd: new Date(), endReason: reason }, { where, transaction });
+  const [count] = await CustomerSession.update({ isActive: false, sessionEnd: now(), endReason: reason }, { where, transaction });
   return count;
 };
 
@@ -183,7 +184,7 @@ const createCustomerResetLink = async (customer) => {
   const token = generateSecureToken(32);
   const created = await sequelize.transaction(async (transaction) => {
     const recent = await CustomerResetLink.count({
-      where: { customerId: customer.id, createdAt: { [Op.gt]: new Date(Date.now() - 60 * 60_000) } },
+      where: { customerId: customer.id, createdAt: { [Op.gt]: ago(1, "hours") } },
       transaction,
     });
     if (recent >= resetLinksPerHour()) return false;
@@ -193,7 +194,7 @@ const createCustomerResetLink = async (customer) => {
         customerId: customer.id,
         email: customer.email,
         tokenHash: hashToken(token),
-        validity: new Date(Date.now() + resetLinkExpiryMinutes() * 60_000),
+        validity: later(resetLinkExpiryMinutes(), "minutes"),
         isActive: true,
       },
       { transaction }
@@ -237,7 +238,7 @@ export const findValidCustomerResetLink = async (token, { countClick = false, tr
   if (!link) return linkFailure(RESET_LINK_REASONS.INVALID);
   if (link.usedAt) return linkFailure(RESET_LINK_REASONS.USED);
   if (!link.isActive) return linkFailure(RESET_LINK_REASONS.REPLACED);
-  if (link.validity <= new Date()) return linkFailure(RESET_LINK_REASONS.EXPIRED);
+  if (isPast(link.validity)) return linkFailure(RESET_LINK_REASONS.EXPIRED);
   if (countClick) {
     if (link.noOfClicks >= RESET_LINK_MAX_CLICKS) return linkFailure(RESET_LINK_REASONS.TOO_MANY_CLICKS);
     await link.increment("noOfClicks");
@@ -268,15 +269,15 @@ export const resetCustomerPasswordWithLink = async ({ token, password, confirmPa
       return { ok: false, status: 400, message: fields.password || fields.confirmPassword, data: { fields, passwordRules: strength.rules } };
     }
 
-    await customer.update({ password: await hashPassword(password), passwordChangeTime: new Date() }, { transaction });
-    await found.link.update({ usedAt: new Date(), isActive: false }, { transaction });
+    await customer.update({ password: await hashPassword(password), passwordChangeTime: now() }, { transaction });
+    await found.link.update({ usedAt: now(), isActive: false }, { transaction });
     await endAllCustomerSessions(customer.id, SESSION_END_REASONS.PASSWORD_CHANGED, { transaction });
     return { ok: true, customer };
   });
 
 export const sendCustomerPasswordChangedEmail = async (customer, { ipAddress } = {}) =>
-  sendEmail({ to: customer.email, ...passwordChangedEmail({ firstName: customer.firstName, changedAt: new Date(), ipAddress }) });
+  sendEmail({ to: customer.email, ...passwordChangedEmail({ firstName: customer.firstName, changedAt: now(), ipAddress }) });
 
 // Hourly with the admin cleanup: links whose expiry passed over a day ago
 export const cleanupCustomerResetLinks = async () =>
-  CustomerResetLink.destroy({ where: { validity: { [Op.lt]: new Date(Date.now() - 24 * 60 * 60_000) } } });
+  CustomerResetLink.destroy({ where: { validity: { [Op.lt]: ago(1, "days") } } });

@@ -7,6 +7,7 @@ import appAuthRoutes from "./appAuth/authRoutes.js";
 import customerProfileRoutes from "./customers/customerProfileRoutes.js";
 import cartRoutes from "./cart/cartRoutes.js";
 import orderRoutes from "./orders/orderRoutes.js";
+import notificationRoutes from "../notifications/notificationRoutes.js";
 // import appUserRoutes from "./appUser/appUser.routes.js";
 
 const appRoutes = (fastify, options, done) => {
@@ -14,6 +15,7 @@ const appRoutes = (fastify, options, done) => {
   fastify.register(customerProfileRoutes, { prefix: "/profile" }); // /app/profile (own account)
   fastify.register(cartRoutes, { prefix: "/cart" }); // /app/cart/... (shop cart + checkout)
   fastify.register(orderRoutes, { prefix: "/orders" }); // /app/orders (the shopper's orders)
+  fastify.register(notificationRoutes, { prefix: "/notifications" }); // /app/notifications/... (own bell)
   // fastify.register(appUserRoutes, { prefix: "/app-user" }); // /app/app-user/...
 
   done();

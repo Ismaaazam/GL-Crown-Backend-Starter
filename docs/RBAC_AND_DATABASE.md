@@ -691,19 +691,27 @@ WHERE "createdAt" > NOW() - INTERVAL '7 days' GROUP BY "actorName" ORDER BY 2 DE
 Rows written before tags existed are tagged automatically at startup from their `action`
 (`product.update` → `{product,update}`); their `entityName` and `changes` stay empty.
 
-## 16. Product images & portal, My profile, on-screen reset link
+## 16. Product images, cart stock holds, portal, My profile, on-screen reset link
 
-**Product images.** Files live in the portal, a separate project next to this one: `../gl-crown-portal/public/products/`
-(`D:\projects\gl-crown-portal`). It talks to this backend only over HTTP (`API_URL` in its `.env.local`).
-If the portal sits somewhere else, set `PORTAL_PUBLIC_DIR` to its `public` folder (relative to this project or absolute).
+**Product images.** Files live in THIS project: `public/products/` (`PRODUCT_IMAGE_DIR` to use another folder).
+No other project is read. To add a picture, copy it into that folder; it then appears in the product form.
 `Products.image` holds only the file name; `Products.imageAlt` holds the alt text (empty → product name).
-The portal (Next.js, port 3001) builds the address from the name: `src={"/products/" + product.image}`
-(see `gl-crown-portal/lib/images.js`), and Next.js serves the file from `public/products/`.
-The admin console gets `imageUrl` = `/products/<file>`; its dev server forwards that path to the portal (`GL-crown/vite.config.js`).
-The backend only reads the folder (`PORTAL_PUBLIC_DIR`) to list files in the product form and refuse names that aren't there.
+The backend serves the files at `GET {BASEPATH}/static/products/<file>` (public, not rate limited, cached for a day;
+plain image file names only, SVGs sent with a script-blocking Content-Security-Policy).
+Every product in the admin and portal APIs carries `imageUrl` = `{API_PUBLIC_URL}{BASEPATH}/static/products/<file>`.
+The portal (Next.js) keeps its own copy in `gl-crown-portal/public/products/` and still builds `/products/<image>`;
+it can switch to `imageUrl` at any time. The two projects share no folder.
+
+**Cart stock holds.** A signed-in shopper's cart holds its stock: adding to the cart takes units out of `Products.stock`
+at once, changing or removing gives the difference back, and checkout turns the held units into the order.
+So `Products.stock` = units free to sell; the Inventory page also shows units held in carts.
+A hold lasts `CART_HOLD_MINUTES` (default 30) from the shopper's last cart request; a job runs every minute
+to give expired holds back (one activity-log entry per run, tag `cart-release`). A product set to draft/archived
+gives back every unit held for it. Guest carts (browser only) are checked against stock but hold nothing.
+Columns: `CartItems.heldQuantity`, `CartItems.reservedUntil` (added at startup). Code: `appRoutes/cart/cartHelpers.js`.
 
 **Product portal API (public, read-only).** `GET /portal/products?page=&search=&category=` and `GET /portal/products/:id`
-return ACTIVE products only, with shopper labels (`priceLabel`, `stockLabel`) plus `image` and `imageAlt`.
+return ACTIVE products only, with shopper labels (`priceLabel`, `stockLabel`) plus `image`, `imageUrl` and `imageAlt`.
 
 ```sql
 SELECT "id", "name", "image", "imageAlt" FROM "Products" WHERE "image" IS NOT NULL;
@@ -719,3 +727,31 @@ shows an "Open reset link" button. It also says when no active account uses the 
 was reached (429). With it off, the answer is the same for every email, as before.
 
 **Email addresses.** Any text is accepted as an email (no format check), so test accounts can use made-up addresses.
+
+## 17. Notifications (bell + Firebase push)
+
+Code: `src/modules/notifications/`. Tables: `Notifications`, `PushTokens` (created at startup).
+
+**Notifications** hold one row per person: `recipientType` (admin | customer), `recipientId`, `type`, `title`, `body`,
+`webRoute` (the console or portal page a click opens), `mobRoute` (the same place in a future mobile app), `data`,
+`groupKey` (an unread one with the same key from the last 6 hours isn't repeated), `isRead`, `readAt`.
+They are written in the same transaction as the change they describe; the push goes out after the commit.
+A click can only ever open a page of the recipient's OWN app: `webRoute` is checked against `NOTIFICATION_ROUTES`
+(notificationConstants.js) when saved, served and pushed (anything else becomes that app's home page); every push
+carries its `audience`, and the service worker (registered as `?audience=admin` / `?audience=customer`) and the bells
+drop the other app's pushes and never follow a full URL or `//host`. A shopper's notification cannot open the admin console.
+Who gets what, and where a click goes, is listed at the top of `notificationEvents.js`.
+
+Routes (same handlers for both audiences): `/admin/notifications` and `/app/notifications`
+`GET /` (list + unreadCount), `GET /unread-count`, `PUT /:id/read`, `PUT /read-all`, `DELETE /:id`, `DELETE /`,
+`POST /push-token`, `DELETE /push-token`. Public: `GET /static/push-config` (Firebase web config + VAPID key).
+
+**Push tokens.** Registered on every app start; a token already active for that person and device and touched in the
+last 24 h costs one read and no write. A new token on the same device switches the old one off (`replaced`); logout
+switches off that device's tokens (`signed-out`); tokens unused for `PUSH_TOKEN_IDLE_DAYS` (30) go inactive (`idle`,
+job every 6 h) and come back the next time that browser registers; Firebase-rejected tokens go inactive (`rejected`);
+tokens unused for 270 days are deleted. Pushes go only to active tokens whose device has an active session.
+Notifications older than `NOTIFICATION_KEEP_DAYS` (90) are deleted.
+
+**Setup.** `firebase-service-account.json` in the project root (gitignored) and the `FIREBASE_*` values in `.env`.
+Without them push is off and the bell still works (it reads the database).

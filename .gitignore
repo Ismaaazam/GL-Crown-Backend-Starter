@@ -8,3 +8,7 @@ Thumbs.db
 
 # Admin console has its own repo (github.com/Ismaaazam/GL-crown)
 GL-crown/
+
+# Firebase Admin SDK key (secret): never commit
+firebase-service-account.json
+*firebase-adminsdk*.json

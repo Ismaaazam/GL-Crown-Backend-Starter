@@ -72,6 +72,8 @@ const FIELD_LABELS = {
   granted: "Granted",
   removed: "Removed",
   reason: "Reason",
+  sold: "Sold",
+  released: "Released from carts",
 };
 
 // Fields that can hold long text: shown in the table, but only named in the summary

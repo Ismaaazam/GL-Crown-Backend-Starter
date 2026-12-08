@@ -10,6 +10,7 @@
 // Private (customer access token, request.user set by jwtsecuirty.js): check-session, logout, change-password
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { now } from "../../../utils/time.js";
 import { Op, UniqueConstraintError } from "sequelize";
 import sequelize from "../../../config/DBContext.js";
 import { runInBackground, sendFailure, sendSuccess } from "../../../utils/commonUtil.js";
@@ -23,6 +24,9 @@ import {
 } from "../../../utils/secuirty/bcrypt.js";
 import { getRequestMeta, resetLinkExpiryMinutes, resetLinksPerHourLimit, showResetLinkOnScreen } from "../../admin/auth/authHelpers.js";
 import Customer from "../customers/customerModel.js";
+import { deactivatePushTokens } from "../../notifications/notificationService.js";
+import { onCustomerSignup, onPasswordChanged } from "../../notifications/notificationEvents.js";
+import { RECIPIENTS } from "../../../utils/constants/notificationConstants.js";
 import {
   canCustomerLogin,
   createCustomerSession,
@@ -60,7 +64,7 @@ export const signup = async (req, reply) => {
       email,
       phone,
       password: await hashPassword(password),
-      passwordChangeTime: new Date(),
+      passwordChangeTime: now(),
       status: "active",
     });
   } catch (err) {
@@ -70,6 +74,7 @@ export const signup = async (req, reply) => {
   }
 
   const tokens = await createCustomerSession(customer, getRequestMeta(req));
+  runInBackground("welcome-notification", () => onCustomerSignup(customer));
   return sendSuccess(reply, "Your account is ready. Welcome to GL Crown!", authBody(customer, tokens), 201);
 };
 
@@ -109,10 +114,12 @@ export const checkSession = async (req, reply) =>
 export const logout = async (req, reply) => {
   if (req.body?.allDevices) {
     const count = await endAllCustomerSessions(req.user.id, SESSION_END_REASONS.LOGOUT_ALL);
+    await deactivatePushTokens(req.user, { allDevices: true });
     return sendSuccess(reply, "You've been signed out of all devices.", { sessionsEnded: count });
   }
   const deviceId = req.headers.deviceid ? String(req.headers.deviceid).slice(0, 255) : req.user.deviceId;
   const count = await endCustomerSession({ customerId: req.user.id, sessionId: req.user.sessionId, deviceId });
+  await deactivatePushTokens({ ...req.user, deviceId }); // no more pushes to this browser
   if (!count) return sendFailure(reply, 400, "No active session was found for this device.");
   return sendSuccess(reply, "You've been signed out.", { sessionId: req.user.sessionId, deviceId });
 };
@@ -132,8 +139,9 @@ export const changePassword = async (req, reply) => {
   if (Object.keys(fields).length) return sendFailure(reply, 400, Object.values(fields)[0], { fields, passwordRules: strength.rules });
 
   await sequelize.transaction(async (transaction) => {
-    await customer.update({ password: await hashPassword(newPassword), passwordChangeTime: new Date() }, { transaction });
+    await customer.update({ password: await hashPassword(newPassword), passwordChangeTime: now() }, { transaction });
     await endAllCustomerSessions(customer.id, SESSION_END_REASONS.PASSWORD_CHANGED, { exceptSessionId: req.user.sessionId, transaction });
+    await onPasswordChanged(RECIPIENTS.CUSTOMER, customer.id, "changed", { transaction });
   });
   return sendSuccess(reply, "Your password was changed. Every other device has been signed out; this one stays signed in.");
 };
@@ -189,5 +197,6 @@ export const updatePassword = async (req, reply) => {
   const result = await resetCustomerPasswordWithLink(req.body);
   if (!result.ok) return sendFailure(reply, result.status, result.message, result.data);
   runInBackground("customer-password-changed-email", () => sendCustomerPasswordChangedEmail(result.customer, { ipAddress: req.ip }));
+  runInBackground("customer-password-changed-notification", () => onPasswordChanged(RECIPIENTS.CUSTOMER, result.customer.id, "reset"));
   return sendSuccess(reply, "Your password has been reset and you've been signed out of all devices. Sign in with your new password.");
 };

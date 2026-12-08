@@ -4,14 +4,20 @@
 // (/app/cart/..., saved in CartItems).
 //
 //   - Only ACTIVE products can be in a cart. Others are removed, with a notice.
-//   - A quantity never goes above the stock (and MAX_PER_PRODUCT). It is lowered, with a notice.
+//   - A quantity never goes above the AVAILABLE units (and MAX_PER_PRODUCT). It is lowered, with a notice.
 //   - Out of stock → removed, with a notice.
 //   - Prices and totals are always worked out here from the current product prices.
+//
+// A cart RESERVES NOTHING. It is a list of what the shopper wants; stock is only checked.
+// Checkout reserves nothing either: units are taken (locked) when a payment succeeds and
+// sold 15 minutes later (see orders/orderLifecycle.js and admin/inventory/inventoryService.js).
+// Units locked to someone's paid order aren't available, so no one can add them.
 //
 // A "line" is { productId, quantity }: what the browser keeps in localStorage and what
 // CartItems stores. buildCart() turns lines into what the portal shows.
 // ─────────────────────────────────────────────────────────────────────────────
 import { Op } from "sequelize";
+import sequelize from "../../../config/DBContext.js";
 import { formatPrice } from "../../../utils/commonUtil.js";
 import Product from "../../admin/products/productModel.js";
 import { maxQuantityFor, toPortalProduct } from "../../portal/portalProduct.js";
@@ -36,14 +42,16 @@ export const normalizeLines = (lines = []) => {
   return [...byProduct].map(([productId, quantity]) => ({ productId, quantity }));
 };
 
-// Products for these ids, by id. `transaction` + `lock` are used at checkout.
-export const loadProducts = async (ids, { transaction, lock } = {}) => {
+// Products for these ids, by id. With `lock`, the product rows are locked (FOR UPDATE)
+// in id order until `transaction` ends.
+export const loadProducts = async (ids, { transaction, lock = false } = {}) => {
   if (!ids.length) return new Map();
   const products = await Product.findAll({
     where: { id: { [Op.in]: ids } },
-    include: lock ? undefined : withCategory, // FOR UPDATE can't lock through an outer join
+    include: withCategory,
+    order: [["id", "ASC"]],
     transaction,
-    lock,
+    ...(lock ? { lock: { level: transaction.LOCK.UPDATE, of: Product } } : {}),
   });
   return new Map(products.map((p) => [p.id, p]));
 };
@@ -103,6 +111,7 @@ export const buildCart = async (inputLines, products) => {
       countLabel: `${itemCount} ${itemCount === 1 ? "item" : "items"}`,
       notices, // what the rules changed: shown to the shopper as-is
       emptyMessage: "Your cart is empty.",
+      checkoutLabel: "Continue to payment", // checkout creates the order and locks the items for payment
     },
     lines,
     changed: notices.length > 0,
@@ -111,27 +120,42 @@ export const buildCart = async (inputLines, products) => {
 
 // ── Saved carts (signed-in shoppers) ─────────────────────────────────────────
 
-// The shopper's saved lines, oldest first (the order they were added)
-export const readSavedLines = async (customerId, { transaction } = {}) => {
-  const rows = await CartItem.findAll({ where: { customerId }, order: [["createdAt", "ASC"], ["id", "ASC"]], transaction });
-  return rows.map((r) => ({ productId: r.productId, quantity: r.quantity }));
-};
+// Change a shopper's saved cart, in one transaction (the cart rows are locked).
+//
+//   makeLines(currentLines) → the lines the shopper wants now
+//
+// The wanted lines go through buildCart's rules against the available stock, and the
+// cart is saved exactly as the result. Pass `transaction` to run inside a bigger one
+// (checkout), with `lockProducts` to lock the product rows too.
+//
+// Returns { cart, lines, products, changed }
+export const changeCart = (customerId, makeLines, { transaction, lockProducts = false } = {}) => {
+  const run = async (t) => {
+    const rows = await CartItem.findAll({
+      where: { customerId },
+      order: [["createdAt", "ASC"], ["id", "ASC"]],
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+    const current = rows.map((r) => ({ productId: r.productId, quantity: r.quantity }));
+    const wanted = normalizeLines(makeLines(current));
+    const ids = [...new Set([...rows.map((r) => r.productId), ...wanted.map((l) => l.productId)])];
+    const products = await loadProducts(ids, { transaction: t, lock: lockProducts });
 
-// Make the saved cart exactly `lines`: add / update those, delete every other row.
-// upsert (INSERT ... ON CONFLICT) keeps one row per product even when two tabs save at once.
-export const saveLines = async (customerId, lines, { transaction } = {}) => {
-  const ids = lines.map((l) => l.productId);
-  await CartItem.destroy({ where: { customerId, ...(ids.length ? { productId: { [Op.notIn]: ids } } : {}) }, transaction });
-  for (const { productId, quantity } of lines) {
-    await CartItem.upsert({ customerId, productId, quantity }, { conflictFields: ["customerId", "productId"], transaction });
-  }
-};
+    const result = await buildCart(wanted, products);
 
-// Apply the rules to the shopper's saved cart (lowering / removing what changed) and return it
-export const savedCart = async (customerId, lines) => {
-  const result = await buildCart(lines, await loadProducts(lines.map((l) => l.productId)));
-  if (result.changed) await saveLines(customerId, result.lines);
-  return result.cart;
+    const keep = result.lines.map((l) => l.productId);
+    await CartItem.destroy({
+      where: { customerId, ...(keep.length ? { productId: { [Op.notIn]: keep } } : {}) },
+      transaction: t,
+    });
+    for (const { productId, quantity } of result.lines) {
+      await CartItem.upsert({ customerId, productId, quantity }, { conflictFields: ["customerId", "productId"], transaction: t });
+    }
+
+    return { cart: result.cart, lines: result.lines, products, changed: result.changed };
+  };
+  return transaction ? run(transaction) : sequelize.transaction(run);
 };
 
 // Merge the browser's cart into the saved one: for each product the LARGER quantity wins

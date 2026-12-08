@@ -46,6 +46,7 @@
 
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
+import { expiryFromNow } from "../time.js";
 
 export const TOKEN_TYPES = { ACCESS: "access", REFRESH: "refresh" };
 
@@ -77,12 +78,7 @@ export const assertAuthConfig = () => {
 };
 
 // Converts "15m" / "7d" / "3600" (seconds) into a Date, used to store session expiry in the DB
-export const expiryToDate = (expiry) => {
-  const match = /^(\d+)\s*([smhd]?)$/.exec(String(expiry).trim());
-  if (!match) throw new Error(`Invalid expiry "${expiry}". Use e.g. 900, 15m, 12h, 7d`);
-  const unitMs = { "": 1000, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[match[2]];
-  return new Date(Date.now() + Number(match[1]) * unitMs);
-};
+export const expiryToDate = (expiry) => expiryFromNow(expiry);
 
 // ── Step 3: encryption layer ────────────────────────────────────────────────
 
