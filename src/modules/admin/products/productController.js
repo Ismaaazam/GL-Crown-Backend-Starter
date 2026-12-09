@@ -1,6 +1,6 @@
 // Products CRUD (products.view / create / update / delete).
 // The route permission is checked by the central hook before these handlers run.
-import { Op, UniqueConstraintError } from "sequelize";
+import { ForeignKeyConstraintError, Op, UniqueConstraintError } from "sequelize";
 import sequelize from "../../../config/DBContext.js";
 import { formatPrice, sendFailure, sendSuccess } from "../../../utils/commonUtil.js";
 import { listProductImages, productImageExists, productImageUrl } from "../../../utils/productImages.js";
@@ -8,6 +8,7 @@ import { AUDIT_ACTIONS, AUDIT_ENTITIES, AUDIT_TAGS } from "../../../utils/consta
 import { diff, logActivity, summarizeChanges } from "../activity/activityHelpers.js";
 import { actionsFor, pageInfo, readPaging } from "../common/accessHelpers.js";
 import Category from "../categories/categoryModel.js";
+import InventoryItem from "../inventory/inventoryItemModel.js";
 import Product from "./productModel.js";
 
 export const LOW_STOCK_THRESHOLD = 5;
@@ -18,7 +19,8 @@ const STATUSES = [
   { value: "archived", label: "Archived" },
 ];
 
-const EDITABLE_FIELDS = ["name", "sku", "description", "categoryId", "price", "stock", "status", "image", "imageAlt"];
+// Stock is NOT editable: it is the count of available serial units (Inventory → batches)
+const EDITABLE_FIELDS = ["name", "sku", "description", "categoryId", "price", "status", "image", "imageAlt"];
 const withCategory = [{ association: "category", attributes: ["id", "name"] }];
 
 const stockInfo = (stock) => {
@@ -37,11 +39,12 @@ export const toPublicProduct = (p) => ({
   categoryName: p.category?.name ?? "Uncategorized",
   price: Number(p.price),
   priceLabel: formatPrice(p.price),
-  stock: p.stock,
+  stock: p.stock, // AVAILABLE serial units (not sold, locked for a payment, or deleted). Read-only here.
+  stockNote: "Stock comes from serial units: import a batch in Inventory to add stock.",
   stockInfo: stockInfo(p.stock),
   status: p.status,
   statusLabel: STATUSES.find((s) => s.value === p.status)?.label ?? p.status,
-  image: p.image ?? null, // file name in the portal's public/products/ folder
+  image: p.image ?? null, // file name in public/products/
   imageAlt: p.imageAlt ?? "", // alt text for the picture ("" = the portal uses the product name)
   imageUrl: productImageUrl(p.image), // what <img src> loads
   updatedAt: p.updatedAt,
@@ -54,7 +57,6 @@ const readBody = (body) => ({
   description: body.description?.trim() || null,
   categoryId: body.categoryId ?? null,
   price: body.price,
-  stock: body.stock,
   status: body.status,
   image: body.image?.trim() || null,
   imageAlt: body.imageAlt?.trim() || null,
@@ -71,8 +73,8 @@ const checkCategory = async (categoryId, currentCategoryId) => {
 
 const categoryError = (reply, message) => sendFailure(reply, 400, message, { fields: { categoryId: message } });
 
-// The image must be a file that is really in the portal's public/products/ folder
-const IMAGE_MISSING = "Choose an image from the list (files in gl-crown-portal/public/products)";
+// The image must be a file that is really in public/products/
+const IMAGE_MISSING = "Choose an image from the list (files in public/products)";
 const imageError = (reply) => sendFailure(reply, 400, IMAGE_MISSING, { fields: { image: IMAGE_MISSING } });
 const imageIsMissing = async (image) => Boolean(image) && !(await productImageExists(image));
 const skuTaken = (reply) =>
@@ -111,7 +113,7 @@ export const listProducts = async (req, reply) => {
       // Filter dropdown: every category. Form dropdown: active ones only.
       categoryFilter: [{ value: "", label: "All categories" }, ...categories.map(toOption)],
       categories: [{ value: "", label: "No category" }, ...categories.filter((c) => c.isActive).map(toOption)],
-      // Form dropdown: every picture in the portal's public/products/, with its URL for the preview
+      // Form dropdown: every picture in public/products/, with its URL for the preview
       images: [{ value: "", label: "No image", url: null }, ...images.map((name) => ({ value: name, label: name, url: productImageUrl(name) }))],
     },
   });
@@ -133,7 +135,8 @@ export const createProduct = async (req, reply) => {
 
   try {
     const product = await sequelize.transaction(async (transaction) => {
-      const created = await Product.create({ ...data, createdBy: req.user.id, updatedBy: req.user.id }, { transaction });
+      // No stock yet: units arrive through an inventory batch
+      const created = await Product.create({ ...data, stock: 0, createdBy: req.user.id, updatedBy: req.user.id }, { transaction });
       await logActivity(req, transaction, {
         entity: AUDIT_ENTITIES.PRODUCT,
         action: AUDIT_ACTIONS.CREATE,
@@ -178,6 +181,8 @@ export const updateProduct = async (req, reply) => {
   if (changes.price) tags.push(AUDIT_TAGS.PRICE);
   if (changes.status) tags.push(AUDIT_TAGS.STATUS);
 
+  // Carts reserve nothing: a product leaving the shop simply drops out of carts (with a
+  // notice) the next time they are checked.
   try {
     await sequelize.transaction(async (transaction) => {
       await product.update({ ...data, updatedBy: req.user.id }, { transaction });
@@ -204,15 +209,28 @@ export const deleteProduct = async (req, reply) => {
   const product = await Product.findByPk(req.params.id);
   if (!product) return sendFailure(reply, 404, "Product not found");
 
-  await sequelize.transaction(async (transaction) => {
-    await product.destroy({ transaction });
-    await logActivity(req, transaction, {
-      entity: AUDIT_ENTITIES.PRODUCT,
-      action: AUDIT_ACTIONS.DELETE,
-      entityId: product.id,
-      entityName: product.name,
-      summary: `Deleted product "${product.name}" (${product.sku})`,
+  // A product with serial units (or orders) is a record: archive it instead
+  const unitCount = await InventoryItem.count({ where: { productId: product.id } });
+  if (unitCount) {
+    return sendFailure(reply, 409, `"${product.name}" has ${unitCount} serial ${unitCount === 1 ? "unit" : "units"} in inventory, so it can't be deleted. Set its status to Archived instead.`);
+  }
+
+  try {
+    await sequelize.transaction(async (transaction) => {
+      await product.destroy({ transaction });
+      await logActivity(req, transaction, {
+        entity: AUDIT_ENTITIES.PRODUCT,
+        action: AUDIT_ACTIONS.DELETE,
+        entityId: product.id,
+        entityName: product.name,
+        summary: `Deleted product "${product.name}" (${product.sku})`,
+      });
     });
-  });
+  } catch (err) {
+    if (err instanceof ForeignKeyConstraintError) {
+      return sendFailure(reply, 409, `"${product.name}" is used by inventory batches, so it can't be deleted. Set its status to Archived instead.`);
+    }
+    throw err;
+  }
   return sendSuccess(reply, `Product "${product.name}" was deleted`);
 };

@@ -6,9 +6,9 @@ const fields = {
   description: { type: "string", maxLength: 2000 },
   categoryId: { type: ["integer", "null"], minimum: 1 }, // "" or null = no category
   price: { type: "number", minimum: 0, maximum: 9999999999 },
-  stock: { type: "integer", minimum: 0, maximum: 1000000000 },
+  stock: { type: "integer", minimum: 0, maximum: 1000000000 }, // accepted for old forms, IGNORED: stock comes from serial units
   status: { type: "string", enum: ["active", "draft", "archived"] },
-  image: { type: ["string", "null"], maxLength: 255 }, // file name in gl-crown-portal/public/products/, "" or null = no image
+  image: { type: ["string", "null"], maxLength: 255 }, // file name in public/products/, "" or null = no image
   imageAlt: { type: ["string", "null"], maxLength: 255 }, // alt text, "" or null = product name
 };
 const idParam = { type: "object", required: ["id"], properties: { id: { type: "integer", minimum: 1 } } };
@@ -27,6 +27,6 @@ export const listProductsSchema = {
 };
 export const productIdSchema = { params: idParam };
 export const createProductSchema = {
-  body: { type: "object", required: ["name", "sku", "price", "stock", "status"], additionalProperties: false, properties: fields },
+  body: { type: "object", required: ["name", "sku", "price", "status"], additionalProperties: false, properties: fields },
 };
 export const updateProductSchema = { params: idParam, body: createProductSchema.body };

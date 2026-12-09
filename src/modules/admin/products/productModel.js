@@ -20,7 +20,7 @@ const Product = sequelize.define(
     price: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 },
     stock: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     status: { type: DataTypes.ENUM("active", "draft", "archived"), allowNull: false, defaultValue: "active" },
-    image: { type: DataTypes.STRING(255), allowNull: true }, // file name in gl-crown-portal/public/products/ (see utils/productImages.js)
+    image: { type: DataTypes.STRING(255), allowNull: true }, // file name in public/products/ (see utils/productImages.js)
     imageAlt: { type: DataTypes.STRING(255), allowNull: true }, // alt text for the picture; empty = product name
     createdBy: { type: DataTypes.INTEGER, allowNull: true },
     updatedBy: { type: DataTypes.INTEGER, allowNull: true },

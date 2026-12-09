@@ -10,6 +10,7 @@
 // Private (customer access token, request.user set by jwtsecuirty.js): check-session, logout, change-password
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { now } from "../../../utils/time.js";
 import { Op, UniqueConstraintError } from "sequelize";
 import sequelize from "../../../config/DBContext.js";
 import { runInBackground, sendFailure, sendSuccess } from "../../../utils/commonUtil.js";
@@ -21,14 +22,20 @@ import {
   hashPassword,
   verifyPassword,
 } from "../../../utils/secuirty/bcrypt.js";
+import { googleFailure } from "../../../utils/secuirty/googleAuth.js";
 import { getRequestMeta, resetLinkExpiryMinutes, resetLinksPerHourLimit, showResetLinkOnScreen } from "../../admin/auth/authHelpers.js";
 import Customer from "../customers/customerModel.js";
+import { deactivatePushTokens } from "../../notifications/notificationService.js";
+import { onCustomerSignup, onPasswordChanged } from "../../notifications/notificationEvents.js";
+import { RECIPIENTS } from "../../../utils/constants/notificationConstants.js";
 import {
   canCustomerLogin,
   createCustomerSession,
   endAllCustomerSessions,
   endCustomerSession,
+  findOrCreateGoogleCustomer,
   findValidCustomerResetLink,
+  portalGoogle,
   requestCustomerPasswordReset,
   resetCustomerPasswordWithLink,
   rotateCustomerRefreshToken,
@@ -60,7 +67,7 @@ export const signup = async (req, reply) => {
       email,
       phone,
       password: await hashPassword(password),
-      passwordChangeTime: new Date(),
+      passwordChangeTime: now(),
       status: "active",
     });
   } catch (err) {
@@ -70,6 +77,7 @@ export const signup = async (req, reply) => {
   }
 
   const tokens = await createCustomerSession(customer, getRequestMeta(req));
+  runInBackground("welcome-notification", () => onCustomerSignup(customer));
   return sendSuccess(reply, "Your account is ready. Welcome to GL Crown!", authBody(customer, tokens), 201);
 };
 
@@ -83,6 +91,11 @@ export const login = async (req, reply) => {
     await fakePasswordCheck(password);
     return sendFailure(reply, AUTH_STATUS.UNAUTHORIZED, AUTH_MESSAGES.INVALID_CREDENTIALS);
   }
+  if (!customer.password) {
+    // Signed up with Google and never created a password
+    await fakePasswordCheck(password);
+    return sendFailure(reply, AUTH_STATUS.UNAUTHORIZED, AUTH_MESSAGES.NO_PASSWORD_SET);
+  }
   if (!(await verifyPassword(password, customer.password))) {
     return sendFailure(reply, AUTH_STATUS.UNAUTHORIZED, AUTH_MESSAGES.INVALID_CREDENTIALS);
   }
@@ -91,6 +104,36 @@ export const login = async (req, reply) => {
 
   const tokens = await createCustomerSession(customer, getRequestMeta(req));
   return sendSuccess(reply, "Signed in", authBody(customer, tokens));
+};
+
+// ── GET /google-config ──────────────────────────────────────────────────────
+// The shop portal's Google sign-in: { enabled, clientId, loadFailedMessage }.
+// enabled: false (GOOGLE_PORTAL_CLIENT_ID empty) → the sign-in pages hide the button.
+export const googleConfig = async (req, reply) => sendSuccess(reply, "Google sign-in", portalGoogle.config());
+
+// ── POST /google ────────────────────────────────────────────────────────────
+// Body: { idToken } from Google's button, issued for the PORTAL client id. Signs in, links
+// an existing account with the same email, or creates a new customer (same answer shape
+// as app-login / signup).
+export const googleLogin = async (req, reply) => {
+  const verified = await portalGoogle.verify(req.body.idToken);
+  if (!verified.ok) {
+    const failure = googleFailure(verified.reason);
+    return sendFailure(reply, failure.status, failure.message);
+  }
+
+  const result = await findOrCreateGoogleCustomer(verified.profile);
+  if (!result.ok) return sendFailure(reply, result.status, result.message);
+
+  const allowed = canCustomerLogin(result.customer);
+  if (!allowed.ok) return sendFailure(reply, AUTH_STATUS.FORBIDDEN, allowed.message);
+
+  const tokens = await createCustomerSession(result.customer, getRequestMeta(req));
+  if (result.created) {
+    runInBackground("welcome-notification", () => onCustomerSignup(result.customer));
+    return sendSuccess(reply, "Your account is ready. Welcome to GL Crown!", authBody(result.customer, tokens), 201);
+  }
+  return sendSuccess(reply, "Signed in", authBody(result.customer, tokens));
 };
 
 // ── POST /refresh-token ─────────────────────────────────────────────────────
@@ -109,10 +152,12 @@ export const checkSession = async (req, reply) =>
 export const logout = async (req, reply) => {
   if (req.body?.allDevices) {
     const count = await endAllCustomerSessions(req.user.id, SESSION_END_REASONS.LOGOUT_ALL);
+    await deactivatePushTokens(req.user, { allDevices: true });
     return sendSuccess(reply, "You've been signed out of all devices.", { sessionsEnded: count });
   }
   const deviceId = req.headers.deviceid ? String(req.headers.deviceid).slice(0, 255) : req.user.deviceId;
   const count = await endCustomerSession({ customerId: req.user.id, sessionId: req.user.sessionId, deviceId });
+  await deactivatePushTokens({ ...req.user, deviceId }); // no more pushes to this browser
   if (!count) return sendFailure(reply, 400, "No active session was found for this device.");
   return sendSuccess(reply, "You've been signed out.", { sessionId: req.user.sessionId, deviceId });
 };
@@ -123,8 +168,13 @@ export const changePassword = async (req, reply) => {
   const { currentPassword, newPassword, confirmPassword } = req.body;
   const customer = await Customer.scope("withSecrets").findByPk(req.user.id);
 
+  if (!customer?.password) {
+    // Google-only account: there is no current password to check
+    return sendFailure(reply, 400, AUTH_MESSAGES.NO_PASSWORD_SET, { fields: { currentPassword: AUTH_MESSAGES.NO_PASSWORD_SET } });
+  }
+
   const fields = {};
-  if (!(await verifyPassword(currentPassword, customer?.password))) fields.currentPassword = "Current password is incorrect";
+  if (!(await verifyPassword(currentPassword, customer.password))) fields.currentPassword = "Current password is incorrect";
   const strength = checkPasswordStrength(newPassword);
   if (!strength.ok) fields.newPassword = strength.message;
   else if (await verifyPassword(newPassword, customer.password)) fields.newPassword = "New password must be different from the current password";
@@ -132,8 +182,9 @@ export const changePassword = async (req, reply) => {
   if (Object.keys(fields).length) return sendFailure(reply, 400, Object.values(fields)[0], { fields, passwordRules: strength.rules });
 
   await sequelize.transaction(async (transaction) => {
-    await customer.update({ password: await hashPassword(newPassword), passwordChangeTime: new Date() }, { transaction });
+    await customer.update({ password: await hashPassword(newPassword), passwordChangeTime: now() }, { transaction });
     await endAllCustomerSessions(customer.id, SESSION_END_REASONS.PASSWORD_CHANGED, { exceptSessionId: req.user.sessionId, transaction });
+    await onPasswordChanged(RECIPIENTS.CUSTOMER, customer.id, "changed", { transaction });
   });
   return sendSuccess(reply, "Your password was changed. Every other device has been signed out; this one stays signed in.");
 };
@@ -189,5 +240,6 @@ export const updatePassword = async (req, reply) => {
   const result = await resetCustomerPasswordWithLink(req.body);
   if (!result.ok) return sendFailure(reply, result.status, result.message, result.data);
   runInBackground("customer-password-changed-email", () => sendCustomerPasswordChangedEmail(result.customer, { ipAddress: req.ip }));
+  runInBackground("customer-password-changed-notification", () => onPasswordChanged(RECIPIENTS.CUSTOMER, result.customer.id, "reset"));
   return sendSuccess(reply, "Your password has been reset and you've been signed out of all devices. Sign in with your new password.");
 };

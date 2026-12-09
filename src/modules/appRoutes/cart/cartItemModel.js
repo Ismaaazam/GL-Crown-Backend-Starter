@@ -3,6 +3,8 @@ import sequelize from "../../../config/DBContext.js";
 
 // CartItems: the saved cart of a signed-in customer (Customers table). One row per product.
 // Guests keep their cart in the browser (localStorage); it is merged in here when they sign in.
+// A cart reserves NOTHING: units are locked only at checkout, for the payment window
+// (see admin/inventory/inventoryService.js).
 const CartItem = sequelize.define(
   "CartItem",
   {

@@ -5,6 +5,7 @@
 //   PUT /profile  → change own first name, last name, phone
 // Email and role are NOT editable here: only an admin with users.update can change them.
 // ─────────────────────────────────────────────────────────────────────────────
+import { now } from "../../../utils/time.js";
 import { Op } from "sequelize";
 import sequelize from "../../../config/DBContext.js";
 import { sendFailure, sendSuccess } from "../../../utils/commonUtil.js";
@@ -41,7 +42,7 @@ const buildProfile = async (req) => {
   const role = user.roleId ? await Role.findByPk(user.roleId) : null;
   const perms = await getActorPermissions(req);
   const sessions = await UserSession.findAll({
-    where: { userId: user.id, isActive: true, expiresAt: { [Op.gt]: new Date() } },
+    where: { userId: user.id, isActive: true, expiresAt: { [Op.gt]: now() } },
     order: [["sessionStart", "DESC"]],
   });
 

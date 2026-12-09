@@ -14,13 +14,19 @@ import { Op, fn, col, where as sqlWhere } from "sequelize";
 import sequelize from "../../../config/DBContext.js";
 import { sendFailure, sendSuccess } from "../../../utils/commonUtil.js";
 import { AUDIT_ACTIONS, AUDIT_ENTITIES, AUDIT_TAGS } from "../../../utils/constants/auditConstants.js";
-import { MODULE_TITLES, PERMISSIONS, ROLES, USER_TYPES, moduleOrder, requiredPermissionsFor } from "../../../utils/constants/rbacConstants.js";
+import { MODULE_TITLES, PERMISSIONS, ROLES, SUPER_ADMIN_ONLY_PERMISSIONS, USER_TYPES, moduleOrder, requiredPermissionsFor } from "../../../utils/constants/rbacConstants.js";
 import { logActivity } from "../activity/activityHelpers.js";
-import { actionsFor, getActorPermissions } from "../common/accessHelpers.js";
+import { actionsFor, getActorPermissions, isSuperAdmin } from "../common/accessHelpers.js";
+
+const SUPER_ADMIN_ONLY = "Only the Super Admin can decide who gets notifications";
+
+// May the signed-in admin change this permission on a role? (they must hold it; some are Super Admin only)
+const canChange = (req, actorPerms, name) => actorPerms.has(name) && (!SUPER_ADMIN_ONLY_PERMISSIONS.has(name) || isSuperAdmin(req));
 import User from "../user/userModel.js";
 import Permission from "./permissionModel.js";
 import Role from "./roleModel.js";
 import RolePermission from "./rolePermissionModel.js";
+import { onRoleAccessChanged } from "../../notifications/notificationEvents.js";
 import { getAllRolesWithPermissionCount, getUserCountsByRole } from "./rolesPermissions.nativequery.js";
 
 const BUILT_IN_ROLES = Object.values(ROLES);
@@ -217,14 +223,19 @@ const buildMatrix = async (req, role) => {
       groups.set(p.module, { module: p.module, title: MODULE_TITLES[p.module] ?? p.module, permissions: [] });
     }
     const actorHoldsIt = actorPerms.has(p.name);
+    const superOnly = SUPER_ADMIN_ONLY_PERMISSIONS.has(p.name);
+    let lockedReason = null;
+    if (access.canAssign && superOnly && !isSuperAdmin(req)) lockedReason = SUPER_ADMIN_ONLY;
+    else if (access.canAssign && !actorHoldsIt) lockedReason = "You don't have this permission yourself, so you can't grant or remove it";
     groups.get(p.module).permissions.push({
       permId: p.permId,
       name: p.name,
       label: p.label || p.name,
       granted: granted.has(p.permId),
       requires: requiredPermissionsFor(p.name).map((name) => labelOf[name]).filter(Boolean),
-      editable: access.canAssign && actorHoldsIt,
-      lockedReason: access.canAssign && !actorHoldsIt ? "You don't have this permission yourself, so you can't grant or remove it" : null,
+      editable: access.canAssign && canChange(req, actorPerms, p.name),
+      lockedReason,
+      superAdminOnly: superOnly,
     });
   }
 
@@ -269,7 +280,7 @@ export const setRolePermissions = async (req, reply) => {
   // Step 1: permissions you hold follow your request; the rest stay as they are
   const final = new Set();
   for (const p of allPerms) {
-    const keep = actorPerms.has(p.name) ? requested.has(p.name) : current.has(p.name);
+    const keep = canChange(req, actorPerms, p.name) ? requested.has(p.name) : current.has(p.name);
     if (keep) final.add(p.name);
   }
 
@@ -278,8 +289,14 @@ export const setRolePermissions = async (req, reply) => {
   for (const name of [...final]) {
     for (const needed of requiredPermissionsFor(name)) {
       if (final.has(needed) || !byName.has(needed)) continue;
-      if (!actorPerms.has(needed)) {
-        return sendFailure(reply, 400, `"${label(name)}" needs "${label(needed)}", which you don't have yourself`);
+      if (!canChange(req, actorPerms, needed)) {
+        return sendFailure(
+          reply,
+          400,
+          SUPER_ADMIN_ONLY_PERMISSIONS.has(needed)
+            ? `"${label(name)}" needs "${label(needed)}". ${SUPER_ADMIN_ONLY}`
+            : `"${label(name)}" needs "${label(needed)}", which you don't have yourself`
+        );
       }
       final.add(needed);
       autoAdded.push(`"${label(needed)}" (needed by "${label(name)}")`);
@@ -316,6 +333,13 @@ export const setRolePermissions = async (req, reply) => {
       changes: { granted: added, removed },
       tags: [AUDIT_TAGS.ACCESS],
     });
+    // Everyone with this role (but the admin who changed it) is told what they gained / lost
+    const holders = await User.findAll({ attributes: ["id"], where: { roleId: role.roleId, isActive: true }, transaction });
+    await onRoleAccessChanged(
+      holders.map((u) => u.id).filter((id) => id !== req.user.id),
+      { roleName: role.name, added: added.map(label), removed: removed.map(label) },
+      { transaction }
+    );
   });
 
   const counts = [added.length && `${added.length} added`, removed.length && `${removed.length} removed`].filter(Boolean).join(", ");

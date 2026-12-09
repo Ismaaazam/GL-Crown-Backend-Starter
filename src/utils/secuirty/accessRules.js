@@ -25,6 +25,8 @@ export const PUBLIC_ROUTES = [
   "GET /health",
   "GET /api/health",
   "GET /static/ping",
+  "GET /static/products/:file", // product pictures (public/products/): <img> tags can't send a token
+  "GET /static/push-config", // Firebase web config + VAPID key (public by design), needed before sign-in state is known
 
   // Product portal (public shop, read-only, active products only)
   "GET /portal/products",
@@ -42,6 +44,8 @@ export const PUBLIC_ROUTES = [
   // App auth
   "POST /app/app-auth/signup",
   "POST /app/app-auth/app-login",
+  "GET /app/app-auth/google-config", // shop Google sign-in: on/off + its client id (public by design)
+  "POST /app/app-auth/google", // Sign in / sign up with Google
   "POST /app/app-auth/refresh-token",
   "POST /app/app-auth/forgot-password",
   "GET /app/app-auth/check-password-link",
@@ -104,8 +108,24 @@ export const ROUTE_PERMISSIONS = {
 
   // Inventory
   "GET /admin/inventory": [P.INVENTORY_VIEW],
-  "POST /admin/inventory/:id/adjust": [P.INVENTORY_UPDATE],
+  "GET /admin/inventory/units": [P.INVENTORY_VIEW],
+  "POST /admin/inventory/units/delete": [P.INVENTORY_DELETE],
+  "GET /admin/inventory/batches": [P.INVENTORY_VIEW],
+  "GET /admin/inventory/batches/template": [P.INVENTORY_UPDATE],
+  "POST /admin/inventory/batches/import": [P.INVENTORY_UPDATE],
+  "GET /admin/inventory/batches/:id": [P.INVENTORY_VIEW],
+  "POST /admin/inventory/batches/:id/delete": [P.INVENTORY_DELETE],
 
   // Activity log
   "GET /admin/activity": [P.ACTIVITY_VIEW],
+
+  // Notifications (the bell). Shoppers' /app/notifications need no permission.
+  "GET /admin/notifications": [P.NOTIFICATIONS_VIEW],
+  "GET /admin/notifications/unread-count": [P.NOTIFICATIONS_VIEW],
+  "PUT /admin/notifications/read-all": [P.NOTIFICATIONS_VIEW],
+  "PUT /admin/notifications/:id/read": [P.NOTIFICATIONS_VIEW],
+  "DELETE /admin/notifications": [P.NOTIFICATIONS_VIEW],
+  "DELETE /admin/notifications/:id": [P.NOTIFICATIONS_VIEW],
+  "POST /admin/notifications/push-token": [P.NOTIFICATIONS_VIEW],
+  "DELETE /admin/notifications/push-token": [P.NOTIFICATIONS_VIEW],
 };

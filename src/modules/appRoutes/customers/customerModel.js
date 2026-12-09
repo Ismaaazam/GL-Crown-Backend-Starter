@@ -12,7 +12,8 @@ const Customer = sequelize.define(
     lastName: { type: DataTypes.STRING(255), allowNull: true },
     email: { type: DataTypes.STRING(100), allowNull: false, unique: "unique_customer_email" }, // stored lower-case
     phone: { type: DataTypes.STRING(24), allowNull: true, unique: "unique_customer_phone" },
-    password: { type: DataTypes.STRING(255), allowNull: false }, // bcrypt hash, never sent out (see defaultScope)
+    password: { type: DataTypes.STRING(255), allowNull: true }, // bcrypt hash, never sent out (see defaultScope). null = signed up with Google
+    googleId: { type: DataTypes.STRING(255), allowNull: true, unique: "unique_customer_google_id" }, // Google "sub", set on first Google sign-in
     passwordChangeTime: { type: DataTypes.DATE, allowNull: true },
     status: { type: DataTypes.ENUM("active", "disabled"), allowNull: false, defaultValue: "active" },
     lastLoginAt: { type: DataTypes.DATE, allowNull: true },

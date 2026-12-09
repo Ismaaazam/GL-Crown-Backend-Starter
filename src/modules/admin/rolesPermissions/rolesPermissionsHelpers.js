@@ -41,8 +41,12 @@ const PERMISSION_LABELS = {
   [PERMISSIONS.CATEGORIES_UPDATE]: "Edit categories",
   [PERMISSIONS.CATEGORIES_DELETE]: "Delete categories",
   [PERMISSIONS.INVENTORY_VIEW]: "View stock levels",
-  [PERMISSIONS.INVENTORY_UPDATE]: "Adjust stock",
+  [PERMISSIONS.INVENTORY_UPDATE]: "Import stock batches",
+  [PERMISSIONS.INVENTORY_DELETE]: "Delete stock units (with a reason)",
   [PERMISSIONS.ACTIVITY_VIEW]: "View activity log",
+  [PERMISSIONS.NOTIFICATIONS_VIEW]: "Notification bell & account alerts",
+  [PERMISSIONS.NOTIFICATIONS_ORDERS]: "New order alerts",
+  [PERMISSIONS.NOTIFICATIONS_STOCK]: "Low / out-of-stock alerts",
 };
 
 // Sidebar entries. Every permission NOT listed here is an "action" (API ability, not rendered).
@@ -79,7 +83,8 @@ const DEFAULT_PERMISSIONS = Object.values(PERMISSIONS).map((name) => {
   };
 });
 
-// Grants given to a role when the permission is first created
+// Grants given to a role when the permission is first created.
+// Notification permissions go to the Super Admin only: the Super Admin decides who else gets them.
 const DEFAULT_ROLE_GRANTS = {
   [ROLES.SUPER_ADMIN]: Object.values(PERMISSIONS),
   [ROLES.ADMIN]: [
@@ -97,6 +102,7 @@ const DEFAULT_ROLE_GRANTS = {
     PERMISSIONS.CATEGORIES_UPDATE,
     PERMISSIONS.INVENTORY_VIEW,
     PERMISSIONS.INVENTORY_UPDATE,
+    PERMISSIONS.INVENTORY_DELETE,
   ],
   [ROLES.USER]: [],
 };

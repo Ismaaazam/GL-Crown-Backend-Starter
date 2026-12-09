@@ -1,3 +1,4 @@
+import { migrateToSerialStock } from "./src/modules/admin/inventory/openingStock.js";
 import sequelize from "./src/config/DBContext.js";
 import { APP_TABLES } from "./src/config/models.js"; // registers all models so sync() knows about them
 import { seedRolesPermissions } from "./src/modules/admin/rolesPermissions/rolesPermissionsHelpers.js";
@@ -35,9 +36,53 @@ const SCHEMA_UPDATES = {
   Products: [
     `ALTER TABLE "Products" ADD COLUMN IF NOT EXISTS "categoryId" INTEGER
        REFERENCES "Categories"("id") ON UPDATE CASCADE ON DELETE SET NULL;`,
-    // Product picture: file name in gl-crown-portal/public/products/ + its alt text (see src/utils/productImages.js)
+    // Product picture: file name in public/products/ + its alt text (see src/utils/productImages.js)
     `ALTER TABLE "Products" ADD COLUMN IF NOT EXISTS "image" VARCHAR(255);`,
     `ALTER TABLE "Products" ADD COLUMN IF NOT EXISTS "imageAlt" VARCHAR(255);`,
+  ],
+  // Payment step (see src/modules/appRoutes/orders/orderLifecycle.js). ADD VALUE can't run
+  // inside a transaction: each statement here runs on its own.
+  Orders: [
+    `ALTER TYPE "enum_Orders_status" ADD VALUE IF NOT EXISTS 'pending_payment';`,
+    `ALTER TYPE "enum_Orders_status" ADD VALUE IF NOT EXISTS 'expired';`,
+    `ALTER TYPE "enum_Orders_status" ADD VALUE IF NOT EXISTS 'confirmed';`,
+    `ALTER TABLE "Orders" ADD COLUMN IF NOT EXISTS "confirmedAt" TIMESTAMP WITH TIME ZONE;`,
+    `ALTER TABLE "Orders" ALTER COLUMN "status" SET DEFAULT 'pending_payment';`,
+    `ALTER TABLE "Orders" ADD COLUMN IF NOT EXISTS "paymentDueAt" TIMESTAMP WITH TIME ZONE;`,
+    `ALTER TABLE "Orders" ADD COLUMN IF NOT EXISTS "paidAt" TIMESTAMP WITH TIME ZONE;`,
+    `ALTER TABLE "Orders" ADD COLUMN IF NOT EXISTS "closedAt" TIMESTAMP WITH TIME ZONE;`,
+    `ALTER TABLE "Orders" ADD COLUMN IF NOT EXISTS "closeReason" VARCHAR(255);`,
+    // Orders placed before payments existed count as paid when they were placed
+    `UPDATE "Orders" SET "paidAt" = "createdAt" WHERE "status" = 'placed' AND "paidAt" IS NULL;`,
+    // The expiry job: orders waiting for payment, by due time
+    `CREATE INDEX IF NOT EXISTS "idx_orders_payment_due" ON "Orders" ("paymentDueAt") WHERE "status" = 'pending_payment';`,
+  ],
+  // Serial units: trace any unit by batch + product + order
+  InventoryItems: [
+    // Per-unit selling price from its batch, and what the shopper actually paid
+    `ALTER TABLE "InventoryItems" ADD COLUMN IF NOT EXISTS "salePrice" DECIMAL(12, 2);`,
+    `ALTER TABLE "InventoryItems" ADD COLUMN IF NOT EXISTS "soldPrice" DECIMAL(12, 2);`,
+    // Units sold before soldPrice existed: the price on their order line
+    `UPDATE "InventoryItems" i SET "soldPrice" = oi."unitPrice" FROM "OrderItems" oi
+       WHERE oi."id" = i."orderItemId" AND i."soldPrice" IS NULL AND (i."isSold" OR i."isLocked");`,
+    `CREATE INDEX IF NOT EXISTS "idx_inventory_batch_product" ON "InventoryItems" ("batchId", "productId");`,
+    `CREATE INDEX IF NOT EXISTS "idx_inventory_product_batch" ON "InventoryItems" ("productId", "batchId");`,
+    `CREATE INDEX IF NOT EXISTS "idx_inventory_order_item" ON "InventoryItems" ("orderItemId");`,
+    // Replaced by idx_inventory_batch_product (its first column serves batch-only lookups)
+    `DROP INDEX IF EXISTS "idx_inventory_batch";`,
+  ],
+  InventoryBatchProducts: [
+    `ALTER TABLE "InventoryBatchProducts" ADD COLUMN IF NOT EXISTS "unitCost" DECIMAL(12, 2);`,
+    `ALTER TABLE "InventoryBatchProducts" ADD COLUMN IF NOT EXISTS "salePrice" DECIMAL(12, 2);`,
+    `UPDATE "InventoryBatchProducts" SET "unitCost" = ROUND("totalCost" / NULLIF("quantity", 0), 2)
+       WHERE "unitCost" IS NULL AND "totalCost" IS NOT NULL;`,
+  ],
+  // Sign in with Google, shop customers only (src/utils/secuirty/googleAuth.js)
+  Customers: [
+    `ALTER TABLE "Customers" ADD COLUMN IF NOT EXISTS "googleId" VARCHAR(255);`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "unique_customer_google_id" ON "Customers" ("googleId");`,
+    // Customers who sign up with Google have no password
+    `ALTER TABLE "Customers" ALTER COLUMN "password" DROP NOT NULL;`,
   ],
   // Activity log: entityName, changes, tags (see utils/constants/auditConstants.js)
   ActivityLogs: [
@@ -78,6 +123,7 @@ export const startDatabase = async () => {
 
     await syncDatabase();
     await applySchemaUpdates();
+    await migrateToSerialStock(); // one-time: cart holds end, opening stock gets serial numbers
     await lockDownTables();
     if (process.env.DB_SEED !== "false") await seedRolesPermissions();
 

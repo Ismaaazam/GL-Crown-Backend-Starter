@@ -13,6 +13,7 @@ import categoryRoutes from "./categories/categoryRoutes.js";
 import inventoryRoutes from "./inventory/inventoryRoutes.js";
 import activityRoutes from "./activity/activityRoutes.js";
 import profileRoutes from "./profile/profileRoutes.js";
+import notificationRoutes from "../notifications/notificationRoutes.js";
 
 const adminRoutes = (fastify, options, done) => {
   fastify.register(authRoutes, { prefix: "/auth" }); // /admin/auth/...
@@ -24,6 +25,7 @@ const adminRoutes = (fastify, options, done) => {
   fastify.register(inventoryRoutes, { prefix: "/inventory" }); // /admin/inventory/...
   fastify.register(activityRoutes, { prefix: "/activity" }); // /admin/activity/...
   fastify.register(profileRoutes, { prefix: "/profile" }); // /admin/profile (own account)
+  fastify.register(notificationRoutes, { prefix: "/notifications" }); // /admin/notifications/... (own bell)
 
   done();
 };

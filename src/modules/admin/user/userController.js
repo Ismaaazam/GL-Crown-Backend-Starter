@@ -8,6 +8,7 @@
 //   - an admin account needs an admin role, an app account an app role
 // Each row says canEdit / canDelete (+ why not), so the page only shows buttons that work.
 // ─────────────────────────────────────────────────────────────────────────────
+import { now } from "../../../utils/time.js";
 import { Op } from "sequelize";
 import sequelize from "../../../config/DBContext.js";
 import { sendFailure, sendSuccess } from "../../../utils/commonUtil.js";
@@ -21,6 +22,7 @@ import { actionsFor, fullName, getActorPermissions, isSuperAdmin, pageInfo, read
 import Role from "../rolesPermissions/roleModel.js";
 import { getAllUsers, getSingleUser } from "./user.nativequery.js";
 import User from "./userModel.js";
+import { onAdminAccountCreated, onAdminAccountUpdated } from "../../notifications/notificationEvents.js";
 
 const USER_TYPE_LABELS = { admin: "Admin console", app: "Mobile app" };
 const STATUSES = [
@@ -165,7 +167,7 @@ export const createUser = async (req, reply) => {
       {
         ...profile,
         password: await hashPassword(req.body.password),
-        passwordChangeTime: new Date(),
+        passwordChangeTime: now(),
         loginType: "api",
         userType: role.roleType,
         roleId: role.roleId,
@@ -185,6 +187,7 @@ export const createUser = async (req, reply) => {
       changes: { role: { from: null, to: role.name } },
       tags: [AUDIT_TAGS.ACCESS],
     });
+    await onAdminAccountCreated(created.id, { roleName: role.name, byName: fullName(req.user) || req.user.email }, { transaction });
     return created;
   });
 
@@ -271,6 +274,14 @@ export const updateUser = async (req, reply) => {
       changes,
       tags,
     });
+    // Tell them, unless they edited themselves or were just disabled (they can't sign in)
+    if (!access.isSelf && !justDisabled) {
+      const words = { firstName: "first name", lastName: "last name", email: "email", phone: "phone" };
+      const what = Object.keys(changes).map((key) =>
+        key === "role" ? `role (now "${changes.role.to}")` : key === "status" ? "account status (re-enabled)" : words[key] ?? key
+      );
+      await onAdminAccountUpdated(target.id, { what: what.join(", "), byName: fullName(req.user) || req.user.email }, { transaction });
+    }
   });
 
   const updated = await getSingleUser(target.id);

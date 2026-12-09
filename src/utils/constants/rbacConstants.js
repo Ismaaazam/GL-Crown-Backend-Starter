@@ -36,9 +36,22 @@ export const PERMISSIONS = {
   CATEGORIES_UPDATE: "categories.update",
   CATEGORIES_DELETE: "categories.delete",
   INVENTORY_VIEW: "inventory.view",
-  INVENTORY_UPDATE: "inventory.update",
+  INVENTORY_UPDATE: "inventory.update", // import batches (Excel of serial-numbered units)
+  INVENTORY_DELETE: "inventory.delete", // mark units deleted, with a reason
   ACTIVITY_VIEW: "activity.view",
+  // Notifications (only the Super Admin grants or removes these: SUPER_ADMIN_ONLY_PERMISSIONS)
+  NOTIFICATIONS_VIEW: "notifications.view", // the bell: own notifications, account & security notices, desktop alerts
+  NOTIFICATIONS_ORDERS: "notifications.orders", // new-order alerts
+  NOTIFICATIONS_STOCK: "notifications.stock", // low / out-of-stock alerts
 };
+
+// Permissions only the Super Admin may grant or remove (Roles & Permissions screen).
+// Others who hold them still can't change them on any role.
+export const SUPER_ADMIN_ONLY_PERMISSIONS = new Set([
+  PERMISSIONS.NOTIFICATIONS_VIEW,
+  PERMISSIONS.NOTIFICATIONS_ORDERS,
+  PERMISSIONS.NOTIFICATIONS_STOCK,
+]);
 
 // Titles of the permission groups on the Roles & Permissions screen (one group per module).
 // The order here is the order the groups are shown in.
@@ -51,6 +64,7 @@ export const MODULE_TITLES = {
   categories: "Categories",
   inventory: "Inventory",
   activity: "Activity log",
+  notifications: "Notifications",
 };
 
 // A permission that is useless without another one (e.g. "create users" without
@@ -59,6 +73,9 @@ export const MODULE_TITLES = {
 export const PERMISSION_DEPENDENCIES = {
   [PERMISSIONS.PERMISSIONS_VIEW]: [PERMISSIONS.ROLES_VIEW], // the matrix lives on the Roles page
   [PERMISSIONS.PERMISSIONS_ASSIGN]: [PERMISSIONS.PERMISSIONS_VIEW, PERMISSIONS.ROLES_VIEW],
+  // An alert opens a page: the role must be able to see that page
+  [PERMISSIONS.NOTIFICATIONS_ORDERS]: [PERMISSIONS.ACTIVITY_VIEW], // opens the Activity log (sales)
+  [PERMISSIONS.NOTIFICATIONS_STOCK]: [PERMISSIONS.INVENTORY_VIEW], // opens Inventory (low / out)
 };
 
 export const requiredPermissionsFor = (name) => {

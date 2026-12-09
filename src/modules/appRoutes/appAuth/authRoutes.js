@@ -8,6 +8,7 @@ import {
   changePasswordSchema,
   checkPasswordLinkSchema,
   forgotPasswordSchema,
+  googleLoginSchema,
   loginSchema,
   logoutSchema,
   refreshTokenSchema,
@@ -19,16 +20,23 @@ import {
   checkPasswordLink,
   checkSession,
   forgotPassword,
+  googleConfig,
+  googleLogin,
   login,
   logout,
   refreshToken,
   signup,
   updatePassword,
 } from "./authController.js";
+import { GOOGLE_RATE_LIMIT } from "../../../utils/secuirty/googleAuth.js";
 
 const appAuthRoutes = (fastify, options, done) => {
   fastify.post("/signup", { schema: signupSchema }, signup);
   fastify.post("/app-login", { schema: loginSchema }, login);
+  // Sign in / sign up with Google, shop portal only (GOOGLE_PORTAL_CLIENT_ID).
+  // /google has a stricter limit than the global one: each call verifies a token with Google
+  fastify.get("/google-config", googleConfig);
+  fastify.post("/google", { schema: googleLoginSchema, config: { rateLimit: GOOGLE_RATE_LIMIT } }, googleLogin);
   fastify.post("/refresh-token", { schema: refreshTokenSchema }, refreshToken);
   fastify.post("/forgot-password", { schema: forgotPasswordSchema }, forgotPassword);
   fastify.get("/check-password-link", { schema: checkPasswordLinkSchema }, checkPasswordLink);
