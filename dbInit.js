@@ -77,6 +77,13 @@ const SCHEMA_UPDATES = {
     `UPDATE "InventoryBatchProducts" SET "unitCost" = ROUND("totalCost" / NULLIF("quantity", 0), 2)
        WHERE "unitCost" IS NULL AND "totalCost" IS NOT NULL;`,
   ],
+  // Sign in with Google, shop customers only (src/utils/secuirty/googleAuth.js)
+  Customers: [
+    `ALTER TABLE "Customers" ADD COLUMN IF NOT EXISTS "googleId" VARCHAR(255);`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "unique_customer_google_id" ON "Customers" ("googleId");`,
+    // Customers who sign up with Google have no password
+    `ALTER TABLE "Customers" ALTER COLUMN "password" DROP NOT NULL;`,
+  ],
   // Activity log: entityName, changes, tags (see utils/constants/auditConstants.js)
   ActivityLogs: [
     `ALTER TABLE "ActivityLogs" ADD COLUMN IF NOT EXISTS "entityName" VARCHAR(255);`,

@@ -22,6 +22,7 @@ import {
   hashPassword,
   verifyPassword,
 } from "../../../utils/secuirty/bcrypt.js";
+import { googleFailure } from "../../../utils/secuirty/googleAuth.js";
 import { getRequestMeta, resetLinkExpiryMinutes, resetLinksPerHourLimit, showResetLinkOnScreen } from "../../admin/auth/authHelpers.js";
 import Customer from "../customers/customerModel.js";
 import { deactivatePushTokens } from "../../notifications/notificationService.js";
@@ -32,7 +33,9 @@ import {
   createCustomerSession,
   endAllCustomerSessions,
   endCustomerSession,
+  findOrCreateGoogleCustomer,
   findValidCustomerResetLink,
+  portalGoogle,
   requestCustomerPasswordReset,
   resetCustomerPasswordWithLink,
   rotateCustomerRefreshToken,
@@ -88,6 +91,11 @@ export const login = async (req, reply) => {
     await fakePasswordCheck(password);
     return sendFailure(reply, AUTH_STATUS.UNAUTHORIZED, AUTH_MESSAGES.INVALID_CREDENTIALS);
   }
+  if (!customer.password) {
+    // Signed up with Google and never created a password
+    await fakePasswordCheck(password);
+    return sendFailure(reply, AUTH_STATUS.UNAUTHORIZED, AUTH_MESSAGES.NO_PASSWORD_SET);
+  }
   if (!(await verifyPassword(password, customer.password))) {
     return sendFailure(reply, AUTH_STATUS.UNAUTHORIZED, AUTH_MESSAGES.INVALID_CREDENTIALS);
   }
@@ -96,6 +104,36 @@ export const login = async (req, reply) => {
 
   const tokens = await createCustomerSession(customer, getRequestMeta(req));
   return sendSuccess(reply, "Signed in", authBody(customer, tokens));
+};
+
+// ── GET /google-config ──────────────────────────────────────────────────────
+// The shop portal's Google sign-in: { enabled, clientId, loadFailedMessage }.
+// enabled: false (GOOGLE_PORTAL_CLIENT_ID empty) → the sign-in pages hide the button.
+export const googleConfig = async (req, reply) => sendSuccess(reply, "Google sign-in", portalGoogle.config());
+
+// ── POST /google ────────────────────────────────────────────────────────────
+// Body: { idToken } from Google's button, issued for the PORTAL client id. Signs in, links
+// an existing account with the same email, or creates a new customer (same answer shape
+// as app-login / signup).
+export const googleLogin = async (req, reply) => {
+  const verified = await portalGoogle.verify(req.body.idToken);
+  if (!verified.ok) {
+    const failure = googleFailure(verified.reason);
+    return sendFailure(reply, failure.status, failure.message);
+  }
+
+  const result = await findOrCreateGoogleCustomer(verified.profile);
+  if (!result.ok) return sendFailure(reply, result.status, result.message);
+
+  const allowed = canCustomerLogin(result.customer);
+  if (!allowed.ok) return sendFailure(reply, AUTH_STATUS.FORBIDDEN, allowed.message);
+
+  const tokens = await createCustomerSession(result.customer, getRequestMeta(req));
+  if (result.created) {
+    runInBackground("welcome-notification", () => onCustomerSignup(result.customer));
+    return sendSuccess(reply, "Your account is ready. Welcome to GL Crown!", authBody(result.customer, tokens), 201);
+  }
+  return sendSuccess(reply, "Signed in", authBody(result.customer, tokens));
 };
 
 // ── POST /refresh-token ─────────────────────────────────────────────────────
@@ -130,8 +168,13 @@ export const changePassword = async (req, reply) => {
   const { currentPassword, newPassword, confirmPassword } = req.body;
   const customer = await Customer.scope("withSecrets").findByPk(req.user.id);
 
+  if (!customer?.password) {
+    // Google-only account: there is no current password to check
+    return sendFailure(reply, 400, AUTH_MESSAGES.NO_PASSWORD_SET, { fields: { currentPassword: AUTH_MESSAGES.NO_PASSWORD_SET } });
+  }
+
   const fields = {};
-  if (!(await verifyPassword(currentPassword, customer?.password))) fields.currentPassword = "Current password is incorrect";
+  if (!(await verifyPassword(currentPassword, customer.password))) fields.currentPassword = "Current password is incorrect";
   const strength = checkPasswordStrength(newPassword);
   if (!strength.ok) fields.newPassword = strength.message;
   else if (await verifyPassword(newPassword, customer.password)) fields.newPassword = "New password must be different from the current password";

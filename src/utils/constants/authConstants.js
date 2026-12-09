@@ -25,6 +25,13 @@ export const AUTH_MESSAGES = {
   ACCOUNT_INACTIVE: "Your account is not active. Please contact your administrator",
   WRONG_AUDIENCE: "This account cannot access this API",
   PERMISSION_DENIED: "You don't have permission to perform this action",
+  // Sign in with Google (utils/secuirty/googleAuth.js)
+  GOOGLE_DISABLED: "Google sign-in isn't available right now. Please sign in with your email and password.",
+  GOOGLE_INVALID: "Google sign-in failed. Please try again.",
+  GOOGLE_LOAD_FAILED: "Google sign-in couldn't load. Check your connection, or sign in with your email and password.",
+  GOOGLE_UNVERIFIED: "Your Google account's email address isn't verified, so it can't be used to sign in.",
+  GOOGLE_OTHER_ACCOUNT: "This account is linked to a different Google account. Sign in with that Google account or with your password.",
+  NO_PASSWORD_SET: 'Your account signs in with Google and has no password yet. Continue with Google, or use "Forgot password?" to create one.',
 };
 
 // Why a session ended (UserSessions.endReason)

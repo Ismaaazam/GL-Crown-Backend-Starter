@@ -44,6 +44,8 @@ export const PUBLIC_ROUTES = [
   // App auth
   "POST /app/app-auth/signup",
   "POST /app/app-auth/app-login",
+  "GET /app/app-auth/google-config", // shop Google sign-in: on/off + its client id (public by design)
+  "POST /app/app-auth/google", // Sign in / sign up with Google
   "POST /app/app-auth/refresh-token",
   "POST /app/app-auth/forgot-password",
   "GET /app/app-auth/check-password-link",

@@ -35,6 +35,17 @@ export const signupSchema = {
   },
 };
 
+// Sign in with Google (shop customers, POST /app/app-auth/google): the ID token (JWT) Google gave
+// the browser. Checked in utils/secuirty/googleAuth.js.
+export const googleLoginSchema = {
+  body: {
+    type: "object",
+    required: ["idToken"],
+    additionalProperties: false,
+    properties: { idToken: { type: "string", minLength: 1, maxLength: 4096 } },
+  },
+};
+
 export const refreshTokenSchema = {
   body: {
     type: "object",

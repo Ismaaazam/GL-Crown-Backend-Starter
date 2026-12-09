@@ -388,6 +388,8 @@ Same endpoints and handlers (with `app-login` instead of `admin-login`), plus:
 | Method | Path | Auth | Rate limit | Body |
 |---|---|---|---|---|
 | POST | `/signup` | public | 5 | `{ firstName, lastName?, email, phone?, password }` |
+| GET | `/google-config` | public | global | none → `{ enabled, clientId, loadFailedMessage }` (shop portal Google sign-in) |
+| POST | `/google` | public | 10 / min | `{ idToken }` → same body as `/app-login` (201 when the account was just created, see §11.7) |
 
 Admin routes only accept admin accounts and app routes only app accounts, for login, refresh, reset
 **and** tokens.
@@ -512,7 +514,24 @@ Verify the current password, check strength, require a different password, save 
 user (`userType: "app"`, `status: "active"`), creates a session, and returns **201** with the same body
 as login.
 
-### 11.7 Dashboard menu (`isRender` + `isRoot`)
+### 11.7 Sign in with Google (shop portal only)
+The **shop portal** has Google sign-in; the admin console signs in with email + password only.
+Setting: `GOOGLE_PORTAL_CLIENT_ID` (empty = off). Checker: `portalGoogle` in `appAuth/customerAuthHelpers.js`,
+built with `googleSignIn(envName)` from `utils/secuirty/googleAuth.js`.
+
+```
+1. Portal loads GET /app/app-auth/google-config → enabled: false → no Google button
+2. Google's button → popup → Google gives the page an ID token for GOOGLE_PORTAL_CLIENT_ID
+3. POST /app/app-auth/google { idToken } → verified: Google signature, expiry, issuer,
+   audience = GOOGLE_PORTAL_CLIENT_ID, email_verified
+4. Customer linked to this Google account → that customer; else same email → linked (never a
+   disabled account); else a new customer with no password (201) → normal customer session
+```
+Failures: 503 off · 401 token invalid · 403 email not verified or account disabled · 409 the account is
+linked to a different Google account. A customer with no password gets `NO_PASSWORD_SET` on app-login /
+change-password and can create one with forgot-password.
+
+### 11.8 Dashboard menu (`isRender` + `isRoot`)
 `auth.helperfunctions.js → processMenu()` builds the sidebar from the role's permissions:
 - only rows with `permType = "menu"` **and** `isRender = true`
 - `isRoot = true` becomes a top-level link with no children (`child: false`, `href: "/<routeKey>"`)
@@ -643,6 +662,7 @@ duplicate email, weak password and non-admin role.
 | `RESET_LINK_EXPIRY_MINUTES` | `30` | |
 | `UI_BASE_URL` | `http://localhost:3000` | base of the reset link |
 | `AUTH_LOGIN_RATE_LIMIT` | `10` | login attempts per IP per 15 min (raise only for automated tests) |
+| `GOOGLE_PORTAL_CLIENT_ID` | empty (off) | shop portal's Google OAuth Web client id; origin = the portal (§11.7) |
 | `TRUST_PROXY` | `false` | set `true` behind nginx/Render/etc. so rate limits see the real client IP |
 
 Generate secrets:
@@ -672,7 +692,6 @@ existing email, a weak password, or a non-admin role.
 | OTP / 2FA | old repo had OTP (disabled in its login). Can be added as a step between password check and `createSession` |
 | Account lockout | per-IP rate limit exists. A per-account failed-attempt counter needs a new column (`DB_SYNC=alter` or SQL) |
 | Audit logs | old repo's `generateAuditLogs`. Add an `AuditLogs` table and call it in the controllers |
-| Google login | `loginType: "google"` exists on Users. Verify a Google ID token, then `createSession` |
 | Session cleanup | ended/expired `UserSessions` rows accumulate. A periodic `DELETE ... WHERE "isActive" = false AND "updatedAt" < now() - interval '30 days'` |
 | Rate-limit store | in-memory per server process. With several instances, use a Redis store |
 

@@ -11,7 +11,7 @@
 
 import { ago, isPast, later, now } from "../../../utils/time.js";
 import crypto from "crypto";
-import { Op, QueryTypes } from "sequelize";
+import { Op, QueryTypes, UniqueConstraintError } from "sequelize";
 import sequelize from "../../../config/DBContext.js";
 import {
   ACCESS_TOKEN_EXPIRY,
@@ -34,6 +34,7 @@ import {
 } from "../../../utils/constants/authConstants.js";
 import { USER_TYPES } from "../../../utils/constants/rbacConstants.js";
 import { checkPasswordStrength, hashPassword, verifyPassword } from "../../../utils/secuirty/bcrypt.js";
+import { googleSignIn } from "../../../utils/secuirty/googleAuth.js";
 import { sendEmail } from "../../../utils/email/mailer.js";
 import { passwordChangedEmail, passwordResetEmail } from "../../../utils/email/templates.js";
 import { resetLinkExpiryMinutes } from "../../admin/auth/authHelpers.js";
@@ -61,6 +62,45 @@ export const toPublicCustomer = (customer) => ({
   phone: customer.phone ?? null,
   userType: USER_TYPES.CUSTOMER,
 });
+
+// ── SIGN IN WITH GOOGLE: find, link or create the customer ──────────────────
+// The shop portal's Google OAuth client (GOOGLE_PORTAL_CLIENT_ID). The admin console has no
+// Google sign-in. Empty → Google sign-in is off.
+export const portalGoogle = googleSignIn("GOOGLE_PORTAL_CLIENT_ID");
+
+// profile comes from a Google ID token verified by portalGoogle.verify:
+//   1. a customer already linked to this Google account (googleId) → that customer
+//   2. else a customer with the same email → link googleId to it (Google has verified
+//      the email, so it is the same person), password sign-in keeps working
+//   3. else a new customer, with no password (they can create one via forgot-password)
+// → { ok: true, customer, created } | { ok: false, status, message }
+export const findOrCreateGoogleCustomer = async ({ googleId, email, firstName, lastName }) => {
+  const linked = await Customer.findOne({ where: { googleId } });
+  if (linked) return { ok: true, customer: linked, created: false };
+
+  const byEmail = await Customer.findOne({ where: { email } });
+  if (byEmail) {
+    if (byEmail.googleId && byEmail.googleId !== googleId) {
+      return { ok: false, status: 409, message: AUTH_MESSAGES.GOOGLE_OTHER_ACCOUNT };
+    }
+    // A disabled account is never linked (same rule as admins)
+    const allowed = canCustomerLogin(byEmail);
+    if (!allowed.ok) return { ok: false, status: AUTH_STATUS.FORBIDDEN, message: allowed.message };
+    await byEmail.update({ googleId });
+    return { ok: true, customer: byEmail, created: false };
+  }
+
+  try {
+    const customer = await Customer.create({ firstName, lastName, email, phone: null, password: null, googleId, status: "active" });
+    return { ok: true, customer, created: true };
+  } catch (err) {
+    // The same Google account signing up twice at the same moment: use the row that won
+    if (!(err instanceof UniqueConstraintError)) throw err;
+    const winner = await Customer.findOne({ where: { [Op.or]: [{ googleId }, { email }] } });
+    if (!winner) throw err;
+    return { ok: true, customer: winner, created: false };
+  }
+};
 
 // ── Tokens ──────────────────────────────────────────────────────────────────
 
