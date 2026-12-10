@@ -13,8 +13,7 @@
     "move-shoppers": "node scripts/moveShoppersToCustomers.js",
     "db-setup": "node scripts/setupDatabase.js",
     "vercel-build": "node scripts/setupDatabase.js",
-    "deploy": "node scripts/deploy.js",
-    "deploy:env": "node scripts/deploy.js --env-only"
+    "deploy": "node scripts/deploy.js"
   },
   "license": "ISC",
   "dependencies": {
@@ -36,7 +35,8 @@
     "sequelize": "^6.37.7"
   },
   "devDependencies": {
-    "nodemon": "^3.1.10"
+    "nodemon": "^3.1.10",
+    "vercel": "^68.9.0"
   },
   "nodemonConfig": {
     "watch": [
@@ -48,5 +48,8 @@
       ".env.development"
     ],
     "ext": "js,json,development"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }
