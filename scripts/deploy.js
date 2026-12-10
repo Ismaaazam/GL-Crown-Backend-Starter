@@ -181,8 +181,9 @@ for (const [key, value] of Object.entries(settings)) {
   if (/localhost|127\.0\.0\.1/.test(value)) warn(`${key} still points to localhost`);
 }
 
-// What Vercel has now. Readable values come back as they are; Sensitive ones come back
-// empty, so for those we compare against what this script last sent (.vercel/env-sync.json).
+// What Vercel has now. Readable values come back as they are; Sensitive ones come back as
+// "[SENSITIVE]" (or empty), so for those we compare against what this script last sent
+// (.vercel/env-sync.json).
 let onVercel = {};
 if (link?.projectId) {
   const pulled = path.join(os.tmpdir(), `gl-crown-env-${process.pid}.env`);
@@ -203,7 +204,8 @@ const saveSync = () => {
 
 const isCurrent = (key) => {
   if (!(key in onVercel)) return false; // missing on Vercel
-  if (onVercel[key] !== "") return onVercel[key] === settings[key]; // readable: compare directly
+  const hidden = onVercel[key] === "" || onVercel[key] === "[SENSITIVE]";
+  if (!hidden) return onVercel[key] === settings[key]; // readable: compare directly
   return sent[key] === fingerprint(settings[key]); // Sensitive: compare with what we sent
 };
 const toSend = Object.keys(settings).filter((key) => !isCurrent(key));
