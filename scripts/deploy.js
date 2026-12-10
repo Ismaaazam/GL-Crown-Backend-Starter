@@ -1,23 +1,26 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Deploy to Vercel production, end to end, in ONE command:   npm run deploy
+// Deploy THIS project to Vercel production, end to end, in ONE command:   npm run deploy
+// The same file is in both repos (GL-Crown-Admin and GL-Crown-Backend-Starter): keep them identical.
+// To deploy backend + admin console together, run  npm run deploy:all  in GL-Crown-Admin.
 //
 //   1. Vercel login      signs you in if you aren't (opens the browser once)
-//   2. Vercel project    links this folder to the project named in .env (creates it if new)
-//   3. Code              ALWAYS the `development` branch as it is on GitHub. Local commits
-//                        on development are pushed first. The deploy is built from a clean
-//                        temporary copy of that commit, so other branches and uncommitted
-//                        edits never go live.
-//   4. Settings          .env (shared) + .env.dev (production) → Vercel production settings.
-//                        Only changed keys are sent; a key deleted from the files is deleted
-//                        on Vercel. Done BEFORE the build, so the build always has them.
-//   5. Deploy            vercel deploy --prod (Vercel installs, runs the DB setup, goes live)
-//   6. Check             calls /health on the live address until it answers
+//   2. Vercel project    links this folder to DEPLOY_PROJECT (creates it if new)
+//   3. Code              ALWAYS the `dev` branch as it is on GitHub. If `dev` doesn't exist
+//                        yet it is created (from development, else main) and pushed. Local
+//                        commits on dev are pushed first. The build uses a clean temporary
+//                        copy of that commit: other branches and uncommitted edits never go live.
+//   4. Settings          .env.dev → Vercel production, as an exact mirror: changed keys are
+//                        sent, keys missing on Vercel are added, keys on Vercel that aren't in
+//                        .env.dev are removed (Vercel's own VERCEL_*/TURBO_*/NX_* are left alone).
+//                        Done BEFORE the build, so the build always has them.
+//   5. Deploy            vercel deploy --prod
+//   6. Check             calls DEPLOY_HEALTH_PATH on the live address until it answers
 //
-// Files:
-//   .env      DEPLOY_* = how to deploy (branch, project, team); used by this script only.
-//             Any other key = a setting shared by every deployment (.env.dev wins over it).
-//   .env.dev  the production settings (database, secrets, SMTP, URLs...)
-//   Both are gitignored (.env*) and never uploaded (.vercelignore).
+// .env.dev is the ONLY file read. It is gitignored and never uploaded (.vercelignore).
+//   DEPLOY_* keys  how to deploy; read by this script only, never sent to Vercel
+//                  DEPLOY_PROJECT (required), DEPLOY_BRANCH (default dev), DEPLOY_SCOPE
+//                  (Vercel team slug; empty = your own account), DEPLOY_HEALTH_PATH (default /)
+//   every other key  a production setting; an empty value means "not set"
 //
 // Option:  --dry-run   show every step, change nothing
 // ─────────────────────────────────────────────────────────────────────────────
@@ -40,33 +43,37 @@ const fail = (text) => {
   process.exit(1);
 };
 
-// ── Config: .env (DEPLOY_* + shared settings) and .env.dev (production settings) ──
-const readEnvFile = (name, required) => {
-  const file = path.join(ROOT, name);
-  if (!fs.existsSync(file)) {
-    if (required) fail(`${name} is missing. Copy .env.example to ${name} and fill in the production values.`);
-    return {};
-  }
-  return dotenv.parse(fs.readFileSync(file));
-};
-const baseFile = readEnvFile(".env", false);
-const prodFile = readEnvFile(".env.dev", true);
+// ── Config: .env.dev only ───────────────────────────────────────────────────
+const ENV_FILE = path.join(ROOT, ".env.dev");
+if (!fs.existsSync(ENV_FILE)) fail(".env.dev is missing. Copy .env.example to .env.dev and fill in the production values.");
+const envDev = dotenv.parse(fs.readFileSync(ENV_FILE));
 
 const isDeployKey = (key) => key.startsWith("DEPLOY_");
-const deployConfig = { ...baseFile, ...prodFile };
-const BRANCH = deployConfig.DEPLOY_BRANCH || "development";
-const PROJECT = deployConfig.DEPLOY_PROJECT || "gl-crown-api";
-const SCOPE = deployConfig.DEPLOY_SCOPE || ""; // Vercel team slug; empty = your own account
-const HEALTH_PATH = deployConfig.DEPLOY_HEALTH_PATH || "/health";
+const PROJECT = envDev.DEPLOY_PROJECT;
+if (!PROJECT) fail("DEPLOY_PROJECT isn't set in .env.dev (the Vercel project name).");
+const BRANCH = envDev.DEPLOY_BRANCH || "dev";
+const SCOPE = envDev.DEPLOY_SCOPE || "";
+const HEALTH_PATH = envDev.DEPLOY_HEALTH_PATH || "/";
 
-const settings = Object.fromEntries(Object.entries({ ...baseFile, ...prodFile }).filter(([key]) => !isDeployKey(key)));
+// Empty value = not set: it is removed from Vercel like a deleted key
+const settings = Object.fromEntries(Object.entries(envDev).filter(([key, value]) => !isDeployKey(key) && value !== ""));
 
 // Keys whose values are secrets: stored on Vercel as "Sensitive" (can't be read back)
 const SENSITIVE = /SECRET|PASS|KEY|TOKEN|DATABASE_URL|SERVICE_ACCOUNT/;
+// Variables Vercel sets by itself: never compared, never removed
+const VERCEL_OWN = /^(VERCEL|TURBO_|NX_)/;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 // git's own error text is hidden: the script reports problems in plain words instead
 const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const gitOk = (...args) => {
+  try {
+    git(...args);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 // The Vercel CLI from node_modules, run with node directly: no shell, so values with
 // & < > % " in them reach Vercel exactly as written (Windows included)
@@ -116,17 +123,33 @@ if (link?.projectName !== PROJECT) {
 }
 info(`project ${PROJECT}${link?.projectId ? ` (${link.projectId})` : ""}`);
 
-// ── 3. Code: the development branch, as on GitHub ──────────────────────────
+// ── 3. Code: the dev branch, as on GitHub (created if missing) ──────────────
 step(3, `Code from "${BRANCH}"`);
-try {
-  git("fetch", "origin", BRANCH);
-} catch {
-  fail(`Couldn't fetch "${BRANCH}" from GitHub. Check your internet connection and that the branch exists.`);
+if (!gitOk("fetch", "origin")) fail("Couldn't reach GitHub (git fetch origin failed). Check your internet connection.");
+const onGitHub = gitOk("rev-parse", "--verify", "--quiet", `refs/remotes/origin/${BRANCH}`);
+let hasLocal = Boolean(git("branch", "--list", BRANCH));
+
+if (!onGitHub) {
+  // Create it: from the local branch if there is one, else from development, else main
+  const base = hasLocal
+    ? BRANCH
+    : ["origin/development", "origin/main"].find((ref) => gitOk("rev-parse", "--verify", "--quiet", ref));
+  if (!base) fail(`"${BRANCH}" doesn't exist on GitHub and there is no development or main branch to create it from.`);
+  info(`"${BRANCH}" isn't on GitHub yet: creating it from ${base} and pushing it`);
+  if (!DRY_RUN) {
+    if (!hasLocal) git("branch", BRANCH, base);
+    try {
+      execFileSync("git", ["push", "-u", "origin", `${BRANCH}:${BRANCH}`], { cwd: ROOT, stdio: "inherit" });
+    } catch {
+      fail("git push failed (see above).");
+    }
+    hasLocal = true;
+  }
 }
-const hasLocal = Boolean(git("branch", "--list", BRANCH));
+
 let ahead = 0;
 let behind = 0;
-if (hasLocal) {
+if (hasLocal && (onGitHub || !DRY_RUN)) {
   [ahead, behind] = git("rev-list", "--left-right", "--count", `${BRANCH}...origin/${BRANCH}`).split(/\s+/).map(Number);
   if (ahead && behind) fail(`Your local "${BRANCH}" and GitHub's have both changed. Run:  git switch ${BRANCH}  then  git pull origin ${BRANCH}`);
   if (ahead) {
@@ -146,50 +169,66 @@ if (current === BRANCH && git("status", "--porcelain")) {
   fail(`You have uncommitted changes on "${BRANCH}". Commit them first (only committed code is deployed).`);
 }
 if (current !== BRANCH) info(`(you are on "${current}"; that doesn't matter, "${BRANCH}" is what gets deployed)`);
-// Local commits were just pushed, so the local branch IS GitHub's now (in a dry run: would be)
-const ref = ahead ? BRANCH : `origin/${BRANCH}`;
-const commit = git("rev-parse", ref);
+// What gets built: GitHub's dev (local commits were just pushed, so local = GitHub;
+// in a dry run, the commit that would be)
+const ref = !onGitHub && DRY_RUN ? (hasLocal ? BRANCH : "origin/development") : ahead ? BRANCH : `origin/${BRANCH}`;
+const commit = gitOk("rev-parse", "--verify", "--quiet", ref) ? git("rev-parse", ref) : git("rev-parse", "origin/main");
 info(`commit ${commit.slice(0, 7)}: ${git("log", "-1", "--format=%s", commit)}`);
 
-// ── 4. Settings: .env + .env.dev → Vercel production ────────────────────────
-step(4, "Settings (.env + .env.dev → Vercel production)");
-const SYNC_FILE = path.join(ROOT, ".vercel", "env-sync.json");
-const syncState = readJson(SYNC_FILE, {});
-const synced = syncState.projectId === link?.projectId ? syncState.keys || {} : {}; // other project: send all
-const saveSync = () => {
-  fs.mkdirSync(path.dirname(SYNC_FILE), { recursive: true });
-  fs.writeFileSync(SYNC_FILE, JSON.stringify({ projectId: link.projectId, keys: synced }, null, 2));
-};
-
+// ── 4. Settings: .env.dev → Vercel production (exact mirror) ────────────────
+step(4, "Settings (.env.dev → Vercel production)");
 for (const [key, value] of Object.entries(settings)) {
   if (/localhost|127\.0\.0\.1/.test(value)) warn(`${key} still points to localhost`);
 }
 
-const changed = Object.keys(settings).filter((key) => synced[key] !== fingerprint(settings[key]));
-const removed = Object.keys(synced).filter((key) => !(key in settings));
-if (!changed.length && !removed.length) info("no changes");
+// What Vercel has now. Readable values come back as they are; Sensitive ones come back
+// empty, so for those we compare against what this script last sent (.vercel/env-sync.json).
+let onVercel = {};
+if (link?.projectId) {
+  const pulled = path.join(os.tmpdir(), `gl-crown-env-${process.pid}.env`);
+  const pull = vercel(["env", "pull", pulled, "--environment", "production", "--yes"]);
+  if (!pull.ok) fail(`Couldn't read the settings on Vercel:\n${pull.err || pull.out}`);
+  onVercel = Object.fromEntries(Object.entries(dotenv.parse(fs.readFileSync(pulled))).filter(([key]) => !VERCEL_OWN.test(key)));
+  fs.rmSync(pulled, { force: true });
+}
 
-for (const key of changed) {
-  const value = settings[key];
-  info(`${value === "" ? "unset " : key in synced ? "update" : "add   "}  ${key}`);
+const SYNC_FILE = path.join(ROOT, ".vercel", "env-sync.json");
+const syncState = readJson(SYNC_FILE, {});
+const sent = syncState.projectId === link?.projectId ? syncState.keys || {} : {};
+const saveSync = () => {
+  if (DRY_RUN) return;
+  fs.mkdirSync(path.dirname(SYNC_FILE), { recursive: true });
+  fs.writeFileSync(SYNC_FILE, JSON.stringify({ projectId: link.projectId, keys: sent }, null, 2));
+};
+
+const isCurrent = (key) => {
+  if (!(key in onVercel)) return false; // missing on Vercel
+  if (onVercel[key] !== "") return onVercel[key] === settings[key]; // readable: compare directly
+  return sent[key] === fingerprint(settings[key]); // Sensitive: compare with what we sent
+};
+const toSend = Object.keys(settings).filter((key) => !isCurrent(key));
+const toRemove = Object.keys(onVercel).filter((key) => !(key in settings));
+if (!toSend.length && !toRemove.length) info(`in sync (${Object.keys(settings).length} settings)`);
+
+for (const key of toSend) {
+  info(`${key in onVercel ? "update" : "add   "}  ${key}`);
   if (DRY_RUN) continue;
-  if (value === "") {
-    vercel(["env", "rm", key, "production", "--yes"]); // empty = not set (fine if it wasn't)
-  } else {
-    const kind = SENSITIVE.test(key) ? "--sensitive" : "--no-sensitive";
-    const added = vercel(["env", "add", key, "production", "--value", value, "--force", "--yes", kind]);
-    if (!added.ok) fail(`Couldn't set ${key} on Vercel:\n${added.err || added.out}`);
-  }
-  synced[key] = fingerprint(value);
+  const kind = SENSITIVE.test(key) ? "--sensitive" : "--no-sensitive";
+  const added = vercel(["env", "add", key, "production", "--value", settings[key], "--force", "--yes", kind]);
+  if (!added.ok) fail(`Couldn't set ${key} on Vercel:\n${added.err || added.out}`);
+  sent[key] = fingerprint(settings[key]);
   saveSync(); // after every key: if something fails halfway, the next run resumes here
 }
-for (const key of removed) {
+for (const key of toRemove) {
   info(`remove  ${key}`);
   if (DRY_RUN) continue;
-  vercel(["env", "rm", key, "production", "--yes"]);
-  delete synced[key];
+  const removed = vercel(["env", "rm", key, "production", "--yes"]);
+  if (!removed.ok) fail(`Couldn't remove ${key} from Vercel:\n${removed.err || removed.out}`);
+  delete sent[key];
   saveSync();
 }
+for (const key of Object.keys(sent)) if (!(key in settings)) delete sent[key];
+saveSync();
 
 // ── 5. Deploy, from a clean copy of the commit ──────────────────────────────
 step(5, "Deploy to production");
@@ -201,21 +240,13 @@ if (DRY_RUN) {
 // Deletes the temporary copy. On Windows the folder can stay locked for a few seconds after
 // the Vercel CLI exits, so retry; a leftover folder is reported, never fatal.
 const removeWorkdir = (dir) => {
-  try {
-    git("worktree", "remove", "--force", dir);
-  } catch {
-    // git unregisters the copy even when it can't delete the folder: delete it ourselves
-  }
+  gitOk("worktree", "remove", "--force", dir); // git unregisters it even if it can't delete it
   try {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 });
   } catch (err) {
     warn(`couldn't delete the temporary copy ${dir} (${err.code}); it's safe to delete by hand`);
   }
-  try {
-    git("worktree", "prune");
-  } catch {
-    // nothing to prune
-  }
+  gitOk("worktree", "prune");
 };
 
 const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "gl-crown-deploy-"));
@@ -243,7 +274,7 @@ for (let attempt = 1; attempt <= 12 && !healthy; attempt += 1) {
     const body = await res.text();
     if (res.ok) {
       healthy = true;
-      info(`${productionUrl}${HEALTH_PATH} → ${res.status} ${body.slice(0, 120)}`);
+      info(`${productionUrl}${HEALTH_PATH} → ${res.status} ${body.slice(0, 120).replace(/\s+/g, " ")}`);
     } else if (attempt === 12) warn(`${HEALTH_PATH} answered ${res.status}: ${body.slice(0, 200)}`);
   } catch (err) {
     if (attempt === 12) warn(`${HEALTH_PATH} didn't answer: ${err.message}`);
@@ -252,9 +283,9 @@ for (let attempt = 1; attempt <= 12 && !healthy; attempt += 1) {
 }
 
 console.log(`
-${healthy ? "✔ Live" : "⚠ Deployed, but the health check didn't pass (see the function logs on vercel.com)"}
-  API          ${productionUrl}${settings.BASEPATH || "/api/v1"}
-  Health       ${productionUrl}${HEALTH_PATH}
+${healthy ? "✔ Live" : "⚠ Deployed, but the live check didn't pass (see the deployment on vercel.com)"}
+  Site         ${productionUrl}
+  Checked      ${productionUrl}${HEALTH_PATH}
   This build   ${deployUrl || "(see vercel.com)"}
   Code         ${BRANCH} @ ${commit.slice(0, 7)}`);
 if (!healthy) process.exit(1);
