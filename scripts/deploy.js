@@ -65,7 +65,8 @@ const settings = Object.fromEntries(Object.entries({ ...baseFile, ...prodFile })
 const SENSITIVE = /SECRET|PASS|KEY|TOKEN|DATABASE_URL|SERVICE_ACCOUNT/;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
+// git's own error text is hidden: the script reports problems in plain words instead
+const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 // The Vercel CLI from node_modules, run with node directly: no shell, so values with
 // & < > % " in them reach Vercel exactly as written (Windows included)
@@ -229,7 +230,8 @@ try {
   removeWorkdir(workdir); // before any exit, so a failed build leaves nothing behind either
 }
 if (!deployed.ok) fail("The deploy failed (see above). The build logs are on vercel.com → your project → Deployments.");
-const deployUrl = deployed.out.split(/\s+/).filter((s) => s.startsWith("https://")).pop() || "";
+// This build's own address: the first https URL in the CLI's output that isn't the production alias
+const deployUrl = (deployed.out.match(/https:\/\/[^\s"',]+/g) || []).find((url) => !url.includes(`//${PROJECT}.vercel.app`)) || "";
 
 // ── 6. Check it's live ──────────────────────────────────────────────────────
 step(6, "Checking the live site");
