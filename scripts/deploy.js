@@ -123,8 +123,10 @@ try {
   fail(`Couldn't fetch "${BRANCH}" from GitHub. Check your internet connection and that the branch exists.`);
 }
 const hasLocal = Boolean(git("branch", "--list", BRANCH));
+let ahead = 0;
+let behind = 0;
 if (hasLocal) {
-  const [ahead, behind] = git("rev-list", "--left-right", "--count", `${BRANCH}...origin/${BRANCH}`).split(/\s+/).map(Number);
+  [ahead, behind] = git("rev-list", "--left-right", "--count", `${BRANCH}...origin/${BRANCH}`).split(/\s+/).map(Number);
   if (ahead && behind) fail(`Your local "${BRANCH}" and GitHub's have both changed. Run:  git switch ${BRANCH}  then  git pull origin ${BRANCH}`);
   if (ahead) {
     info(`pushing ${ahead} local commit(s) on ${BRANCH} to GitHub`);
@@ -143,7 +145,8 @@ if (current === BRANCH && git("status", "--porcelain")) {
   fail(`You have uncommitted changes on "${BRANCH}". Commit them first (only committed code is deployed).`);
 }
 if (current !== BRANCH) info(`(you are on "${current}"; that doesn't matter, "${BRANCH}" is what gets deployed)`);
-const ref = hasLocal && !DRY_RUN ? BRANCH : `origin/${BRANCH}`;
+// Local commits were just pushed, so the local branch IS GitHub's now (in a dry run: would be)
+const ref = ahead ? BRANCH : `origin/${BRANCH}`;
 const commit = git("rev-parse", ref);
 info(`commit ${commit.slice(0, 7)}: ${git("log", "-1", "--format=%s", commit)}`);
 
