@@ -316,6 +316,9 @@ const sweep = async ({ scheduleAll }) => {
   return { confirmed, released };
 };
 
+// One sweep on demand (src/jobs/jobs.js: Vercel cron / after requests, where timers don't run)
+export const runOrderSweep = () => sweep({ scheduleAll: false });
+
 export const startOrderConfirmJob = () => {
   const run = async (scheduleAll) => {
     try {

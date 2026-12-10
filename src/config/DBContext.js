@@ -12,7 +12,9 @@ const sequelize = new Sequelize(process.env.DATABASE_URL, {
   dialectOptions: {
     ssl: { require: true, rejectUnauthorized: false }, // Supabase requires SSL
   },
-  pool: { max: 5, min: 0, idle: 10000, acquire: 30000 },
+  // DB_POOL_MAX: connections per running copy. Keep it small (2) on Vercel, where many
+  // copies can run at once, and use Supabase's transaction pooler (port 6543) there.
+  pool: { max: Number(process.env.DB_POOL_MAX) || 5, min: 0, idle: 10000, acquire: 30000 },
   define: {
     freezeTableName: true, // use tableName exactly as written, no pluralising
   },

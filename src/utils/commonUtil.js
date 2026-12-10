@@ -3,6 +3,7 @@
 //   { result: { type: "SUCCESS" | "FAILURE", success, code, msg, data } }
 //
 // so the frontend always reads result.msg / result.data the same way.
+import { waitUntil } from "@vercel/functions";
 
 export const apiResponse = (code, success, msg, data = {}) => ({
   result: {
@@ -86,10 +87,11 @@ export const formatPrice = (price) =>
 
 // Runs `task` after the reply has been sent. Errors are logged, never sent to the client.
 // Used by forgot-password so the response time doesn't reveal whether an email exists.
+// On Vercel, waitUntil keeps the function alive until the task is done (otherwise it can be
+// frozen as soon as the reply is sent); anywhere else it does nothing.
 export const runInBackground = (label, task) => {
-  setImmediate(() => {
-    Promise.resolve()
-      .then(task)
-      .catch((err) => console.error(`[background:${label}]`, err?.message || err));
-  });
+  const done = new Promise((resolve) => setImmediate(resolve))
+    .then(task)
+    .catch((err) => console.error(`[background:${label}]`, err?.message || err));
+  waitUntil(done);
 };

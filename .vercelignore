@@ -1,0 +1,11 @@
+# Never uploaded by `vercel deploy` (scripts/deploy.js). Settings go to Vercel from .env.dev
+# as environment variables, never as files.
+.env*
+!.env.example
+firebase-service-account.json
+*firebase-adminsdk*.json
+node_modules
+logs
+*.log
+.git
+GL-crown

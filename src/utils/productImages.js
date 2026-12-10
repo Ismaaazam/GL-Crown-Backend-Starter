@@ -13,7 +13,8 @@
 //
 // .env:  PRODUCT_IMAGE_DIR  folder of the image files (default public/products, relative to this project)
 //        API_PUBLIC_URL     where this backend is reached from a browser, put before image URLs
-//                           (e.g. http://localhost:3050). Empty = a same-site path such as /api/v1/static/...
+//                           (e.g. http://localhost:3050). Empty = on Vercel, the deployment's own
+//                           address; anywhere else, a same-site path such as /api/v1/static/...
 // ─────────────────────────────────────────────────────────────────────────────
 import fs from "fs";
 import path from "path";
@@ -57,10 +58,17 @@ export const listProductImages = async () => {
   return names.filter(isImageName).sort((a, b) => a.localeCompare(b));
 };
 
+// This backend's own address when the host provides it (Vercel sets these by itself):
+// the production domain on production deployments, the deployment's own URL on previews
+const hostOrigin = () => {
+  const host = process.env.VERCEL_ENV === "production" ? process.env.VERCEL_PROJECT_PRODUCTION_URL : process.env.VERCEL_URL;
+  return host ? `https://${host}` : "";
+};
+
 // Address a browser loads the picture from (admin console and portal alike)
 export const productImageUrl = (name) => {
   if (!isImageName(name)) return null;
-  const origin = (process.env.API_PUBLIC_URL || "").replace(/\/$/, "");
+  const origin = (process.env.API_PUBLIC_URL || hostOrigin()).replace(/\/$/, "");
   const basePath = (process.env.BASEPATH || "/api/v1").replace(/\/$/, "");
   return `${origin}${basePath}/static/products/${encodeURIComponent(name)}`;
 };

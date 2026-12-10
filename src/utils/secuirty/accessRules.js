@@ -24,6 +24,7 @@ export const PUBLIC_ROUTES = [
   // Utility
   "GET /health",
   "GET /api/health",
+  "GET /jobs/run", // scheduled jobs on demand (Vercel Cron): guarded by the CRON_SECRET bearer token, not a user token
   "GET /static/ping",
   "GET /static/products/:file", // product pictures (public/products/): <img> tags can't send a token
   "GET /static/push-config", // Firebase web config + VAPID key (public by design), needed before sign-in state is known
