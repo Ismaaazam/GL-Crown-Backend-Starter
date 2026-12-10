@@ -12,3 +12,6 @@ GL-crown/
 # Firebase Admin SDK key (secret): never commit
 firebase-service-account.json
 *firebase-adminsdk*.json
+
+# Vercel: project link + the deploy script's record of synced settings (scripts/deploy.js)
+.vercel/

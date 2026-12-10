@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run vercel-build",
+  "git": { "deploymentEnabled": false },
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "public/products/**",
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
+  "crons": [{ "path": "/jobs/run", "schedule": "0 3 * * *" }]
+}

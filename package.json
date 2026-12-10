@@ -10,13 +10,18 @@
     "start": "node server.js",
     "create-admin": "node scripts/createSuperAdmin.js",
     "seed-demo": "node scripts/seedDemoData.js",
-    "move-shoppers": "node scripts/moveShoppersToCustomers.js"
+    "move-shoppers": "node scripts/moveShoppersToCustomers.js",
+    "db-setup": "node scripts/setupDatabase.js",
+    "vercel-build": "node scripts/setupDatabase.js",
+    "deploy": "node scripts/deploy.js",
+    "deploy:env": "node scripts/deploy.js --env-only"
   },
   "license": "ISC",
   "dependencies": {
     "@fastify/cors": "^11.1.0",
     "@fastify/multipart": "^10.1.9",
     "@fastify/rate-limit": "^11.3.0",
+    "@vercel/functions": "^3.12.2",
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.2.1",
     "exceljs": "^4.4.0",
@@ -36,6 +41,7 @@
   "nodemonConfig": {
     "watch": [
       "server.js",
+      "app.js",
       "routes.js",
       "dbInit.js",
       "src",

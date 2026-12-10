@@ -4,6 +4,8 @@
 // Server side: the Admin SDK sends pushes with the service-account key.
 //   FIREBASE_SERVICE_ACCOUNT_PATH  the key file (default firebase-service-account.json in this
 //                                  project's root; .gitignore keeps it out of git)
+//   FIREBASE_SERVICE_ACCOUNT_JSON  instead of the file: its contents (or base64 of them).
+//                                  For hosts with no secret files, such as Vercel.
 //
 // Browser side: the admin console and the portal ask GET /static/push-config for the web
 // app's config and the VAPID key, so the values live in ONE place (this backend's .env):
@@ -23,12 +25,20 @@ const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 let messaging; // undefined = not tried yet, null = push is off
 
+// The key's JSON: from FIREBASE_SERVICE_ACCOUNT_JSON when set (hosts without secret files,
+// e.g. Vercel: paste the file's contents, or the same text base64-encoded), else the key file
+const readServiceAccount = (keyFile) => {
+  const inline = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (!inline) return fs.readFileSync(keyFile, "utf8");
+  return inline.startsWith("{") ? inline : Buffer.from(inline, "base64").toString("utf8");
+};
+
 // The Admin SDK messaging client, or null when push isn't set up
 export const getPushMessaging = () => {
   if (messaging !== undefined) return messaging;
   const keyFile = path.resolve(PROJECT_ROOT, process.env.FIREBASE_SERVICE_ACCOUNT_PATH || "firebase-service-account.json");
   try {
-    const serviceAccount = JSON.parse(fs.readFileSync(keyFile, "utf8"));
+    const serviceAccount = JSON.parse(readServiceAccount(keyFile));
     const app = getApps()[0] ?? initializeApp({ credential: cert(serviceAccount) });
     messaging = getMessaging(app);
     console.log(`[push] Firebase messaging ready (project ${serviceAccount.project_id})`);
