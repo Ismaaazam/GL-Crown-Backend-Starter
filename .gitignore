@@ -15,3 +15,6 @@ firebase-service-account.json
 
 # Vercel: project link + the deploy script's record of synced settings (scripts/deploy.js)
 .vercel/
+
+.vercel
+.env*
