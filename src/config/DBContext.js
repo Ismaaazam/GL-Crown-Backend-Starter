@@ -1,4 +1,7 @@
 import { Sequelize } from "sequelize";
+// Imported here, not left to Sequelize: Sequelize loads its driver by a name only known at run
+// time, so Vercel's bundler can't see it and leaves `pg` out ("Please install pg package manually")
+import pg from "pg";
 
 // Supabase (Postgres) is the only supported database.
 // Env is loaded in server.js before this module is imported.
@@ -8,6 +11,7 @@ if (!process.env.DATABASE_URL) {
 
 const sequelize = new Sequelize(process.env.DATABASE_URL, {
   dialect: "postgres",
+  dialectModule: pg,
   logging: process.env.NODE_ENV === "production" ? false : console.log,
   dialectOptions: {
     ssl: { require: true, rejectUnauthorized: false }, // Supabase requires SSL

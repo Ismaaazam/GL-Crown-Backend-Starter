@@ -65,7 +65,8 @@ const settings = Object.fromEntries(Object.entries({ ...baseFile, ...prodFile })
 const SENSITIVE = /SECRET|PASS|KEY|TOKEN|DATABASE_URL|SERVICE_ACCOUNT/;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
+// git's own error text is hidden: the script reports problems in plain words instead
+const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 // The Vercel CLI from node_modules, run with node directly: no shell, so values with
 // & < > % " in them reach Vercel exactly as written (Windows included)
@@ -197,24 +198,40 @@ if (DRY_RUN) {
   console.log("\n✔ Dry run finished. Run  npm run deploy  to do it for real.");
   process.exit(0);
 }
+// Deletes the temporary copy. On Windows the folder can stay locked for a few seconds after
+// the Vercel CLI exits, so retry; a leftover folder is reported, never fatal.
+const removeWorkdir = (dir) => {
+  try {
+    git("worktree", "remove", "--force", dir);
+  } catch {
+    // git unregisters the copy even when it can't delete the folder: delete it ourselves
+  }
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 });
+  } catch (err) {
+    warn(`couldn't delete the temporary copy ${dir} (${err.code}); it's safe to delete by hand`);
+  }
+  try {
+    git("worktree", "prune");
+  } catch {
+    // nothing to prune
+  }
+};
+
 const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "gl-crown-deploy-"));
-let deployUrl = "";
+let deployed = { ok: false, out: "" };
 try {
   git("worktree", "add", "--detach", workdir, commit);
   fs.mkdirSync(path.join(workdir, ".vercel"), { recursive: true });
   fs.copyFileSync(LINK_FILE, path.join(workdir, ".vercel", "project.json"));
   info("Vercel is building (about 1-3 minutes)...");
-  const deployed = vercel(["deploy", "--prod", "--yes"], { cwd: workdir, capture: true });
-  if (!deployed.ok) fail("The deploy failed (see above). The build logs are on vercel.com → your project → Deployments.");
-  deployUrl = deployed.out.split(/\s+/).filter((s) => s.startsWith("https://")).pop() || "";
+  deployed = vercel(["deploy", "--prod", "--yes"], { cwd: workdir, capture: true });
 } finally {
-  try {
-    git("worktree", "remove", "--force", workdir);
-  } catch {
-    fs.rmSync(workdir, { recursive: true, force: true });
-    git("worktree", "prune");
-  }
+  removeWorkdir(workdir); // before any exit, so a failed build leaves nothing behind either
 }
+if (!deployed.ok) fail("The deploy failed (see above). The build logs are on vercel.com → your project → Deployments.");
+// This build's own address: the first https URL in the CLI's output that isn't the production alias
+const deployUrl = (deployed.out.match(/https:\/\/[^\s"',]+/g) || []).find((url) => !url.includes(`//${PROJECT}.vercel.app`)) || "";
 
 // ── 6. Check it's live ──────────────────────────────────────────────────────
 step(6, "Checking the live site");
